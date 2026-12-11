@@ -1,7 +1,7 @@
 name: docent
 description: "Docent: learn by teaching. Explain a topic out loud and an AI student quizzes you on it."
 publish_to: 'none'
-version: 1.2.0+7
+version: 1.3.0+8
 
 environment:
   sdk: ^3.12.1
