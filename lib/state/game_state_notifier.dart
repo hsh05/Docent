@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,9 @@ import '../models/game_state.dart';
 import '../services/audio_player_service.dart';
 import '../services/audio_recorder_service.dart';
 import '../services/backend_service.dart';
+import '../services/sfx_service.dart';
+import '../sprites/student_art.dart';
+import 'player_state.dart';
 
 final audioServiceProvider = Provider<AudioRecorderService>((ref) {
   final service = AudioRecorderService();
@@ -39,6 +43,8 @@ void resetUserState(WidgetRef ref) {
   ref.invalidate(historyProvider);
   ref.invalidate(weaknessProvider);
   ref.invalidate(bottomNavProvider);
+  ref.invalidate(profileProvider);
+  ref.invalidate(shopProvider);
   ref.read(gameStateProvider.notifier).resetGame();
 }
 
@@ -47,17 +53,27 @@ class GameStateNotifier extends Notifier<GameState> {
   late AudioPlayerService _player;
   late BackendService _backend;
   String? _lastReplyPath;
+  Timer? _reactionTimer;
+
+  /// How long the student reacts before it starts talking.
+  static const reactionTime = Duration(milliseconds: 1400);
 
   @override
   GameState build() {
     _recorder = ref.read(audioServiceProvider);
     _player = ref.read(audioPlayerServiceProvider);
     _backend = ref.read(backendServiceProvider);
+    _player.speaking.addListener(_onSpeaking);
+    ref.onDispose(() {
+      _reactionTimer?.cancel();
+      _player.speaking.removeListener(_onSpeaking);
+    });
     return GameState.initial();
   }
 
-  bool get canRecord =>
-      state.status == GameStatus.setup || state.status == GameStatus.awaitingAnswer;
+  void _onSpeaking() => state = state.copyWith(speaking: _player.speaking.value);
+
+  bool get canRecord => state.status == GameStatus.setup || state.status == GameStatus.awaitingAnswer;
 
   /// Mic button: start recording, or stop and submit.
   Future<void> toggleRecording() async {
@@ -78,12 +94,7 @@ class GameStateNotifier extends Notifier<GameState> {
       },
     );
     state = started
-        ? state.copyWith(
-            status: GameStatus.recording,
-            currentDecibels: -60.0,
-            userTranscript: '',
-            clearError: true,
-          )
+        ? state.copyWith(status: GameStatus.recording, currentDecibels: -60.0, userTranscript: '', clearError: true)
         : state.copyWith(error: 'Microphone unavailable. Check the app\'s microphone permission.');
   }
 
@@ -146,20 +157,44 @@ class GameStateNotifier extends Notifier<GameState> {
     );
   }
 
+  /// Which pose and sound greet [result].
+  (StudentPose, Sfx) _reactionFor(AnswerResult result) {
+    if (result.verdict == 'skipped') return (StudentPose.skipped, Sfx.wrong);
+    if (!result.isFinal) {
+      return result.verdict == 'partial' ? (StudentPose.weak, Sfx.weak) : (StudentPose.wrong, Sfx.wrong);
+    }
+    if (result.passed) {
+      final onAStreak = result.firstTry && (result.profile?.streak ?? 0) >= 3;
+      return onAStreak ? (StudentPose.streak, Sfx.streak) : (StudentPose.correct, Sfx.correct);
+    }
+    return (StudentPose.wrong, Sfx.wrong);
+  }
+
+  void _react(StudentPose pose, int points) {
+    _reactionTimer?.cancel();
+    state = state.copyWith(reaction: pose, lastPoints: points);
+    _reactionTimer = Timer(reactionTime, () => state = state.copyWith(clearReaction: true, lastPoints: 0));
+  }
+
   void _applyResult(AnswerResult result) {
+    if (result.profile != null) ref.read(profileProvider.notifier).update(result.profile!);
+
     if (result.audioPath != null) {
       _deleteQuietly(_lastReplyPath);
       _lastReplyPath = result.audioPath;
-      _player.playFile(result.audioPath!);
+      _player.playFile(result.audioPath!, delay: reactionTime);
     }
 
     if (!result.isFinal) {
+      final (pose, sound) = _reactionFor(result);
+      ref.read(sfxServiceProvider).play(sound);
       state = state.copyWith(
         status: GameStatus.awaitingAnswer,
         attemptsUsed: result.attempts,
         aiMessage: result.reply,
         userTranscript: result.transcript,
       );
+      _react(pose, 0);
       return;
     }
 
@@ -169,24 +204,39 @@ class GameStateNotifier extends Notifier<GameState> {
         skipped: result.verdict == 'skipped',
         attempts: result.attempts,
         feedback: result.feedback,
+        points: result.pointsEarned,
+        strength: result.strength,
       );
 
     final next = result.nextQuestion;
     final nextIndex = next == null ? -1 : state.questions.indexWhere((q) => q.id == next.id);
 
+    final over = result.sessionComplete || nextIndex < 0;
     state = state.copyWith(
-      status: result.sessionComplete || nextIndex < 0 ? GameStatus.gameOver : GameStatus.awaitingAnswer,
+      status: over ? GameStatus.gameOver : GameStatus.awaitingAnswer,
       outcomes: outcomes,
       currentIndex: nextIndex < 0 ? state.currentIndex : nextIndex,
       attemptsUsed: 0,
       aiMessage: result.reply,
       userTranscript: result.transcript,
     );
+
+    final sfx = ref.read(sfxServiceProvider);
+    if (over) {
+      sfx.play(state.currentPercentage >= GameState.passMark ? Sfx.won : Sfx.lost);
+      _reactionTimer?.cancel();
+      state = state.copyWith(clearReaction: true, lastPoints: result.pointsEarned);
+    } else {
+      final (pose, sound) = _reactionFor(result);
+      sfx.play(sound);
+      _react(pose, result.pointsEarned);
+    }
   }
 
   void startReviewSession(SessionData data) => _beginSession(data, isReview: true);
 
   void resetGame() {
+    _reactionTimer?.cancel();
     _player.stopAudio();
     if (state.status == GameStatus.recording) {
       _recorder.stopRecording().then(_deleteQuietly);

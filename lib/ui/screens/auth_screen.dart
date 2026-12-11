@@ -39,10 +39,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       await backend.login(username, password);
       if (!mounted) return;
       resetUserState(ref);
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (_) => false,
-      );
+      Navigator.of(
+        context,
+      ).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainNavigationScreen()), (_) => false);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -60,15 +59,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   InputDecoration _fieldDecoration(String label) => InputDecoration(
-        labelText: label,
-        labelStyle: const TextStyle(color: Colors.white54),
-        filled: true,
-        fillColor: const Color(0xFF1A1628),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-      );
+    labelText: label,
+    labelStyle: const TextStyle(color: Colors.white54),
+    filled: true,
+    fillColor: Theme.of(context).colorScheme.surface,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -83,15 +79,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.school, size: 80, color: Color(0xFF7C4DFF)),
+                  Icon(Icons.school, size: 80, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(height: 24),
                   Text(
                     'Docent',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.bold, color: Colors.white),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -137,7 +132,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ElevatedButton(
                     onPressed: _isLoading ? null : _submit,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF7C4DFF),
+                      backgroundColor: Theme.of(context).colorScheme.primary,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
@@ -149,8 +144,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           )
                         : Text(
                             _isLogin ? 'Sign in' : 'Create Account',
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
                           ),
                   ),
                   const SizedBox(height: 16),
@@ -158,9 +152,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     onPressed: _isLoading
                         ? null
                         : () => setState(() {
-                              _isLogin = !_isLogin;
-                              _errorMessage = '';
-                            }),
+                            _isLogin = !_isLogin;
+                            _errorMessage = '';
+                          }),
                     child: Text(
                       _isLogin ? "Don't have an account? Sign up" : 'Already have an account? Sign in',
                       style: const TextStyle(color: Colors.white54),

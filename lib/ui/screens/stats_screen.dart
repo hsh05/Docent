@@ -24,9 +24,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final game = ref.read(gameStateProvider);
     if (game.hasSession && game.status != GameStatus.gameOver) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Finish or end your current session first.')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('Finish or end your current session first.')));
       return;
     }
 
@@ -36,10 +34,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
       if (!mounted) return;
       if (review == null) {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text("You're all caught up! Nothing is due for review right now."),
-            backgroundColor: Color(0xFF4A148C),
-          ),
+          const SnackBar(content: Text("You're all caught up! Nothing is due for review right now.")),
         );
       } else {
         ref.read(gameStateProvider.notifier).startReviewSession(review);
@@ -150,9 +145,7 @@ class _OverviewCard extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(color: primary.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
-        ],
+        boxShadow: [BoxShadow(color: primary.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10))],
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -176,7 +169,10 @@ class _StatColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(value, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white),
+        ),
         const SizedBox(height: 4),
         Text(label, style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.8))),
       ],
@@ -203,7 +199,9 @@ class _ReviewButton extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
       ),
       style: ElevatedButton.styleFrom(
-        backgroundColor: dueCount > 0 ? const Color(0xFF5E35B1) : const Color(0xFF2D0C5E),
+        backgroundColor: dueCount > 0
+            ? Theme.of(context).colorScheme.primary
+            : Theme.of(context).colorScheme.primary.withValues(alpha: 0.25),
         padding: const EdgeInsets.symmetric(vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
@@ -235,7 +233,9 @@ class _InsightCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          ref.watch(weaknessProvider).when(
+          ref
+              .watch(weaknessProvider)
+              .when(
                 loading: () => const LinearProgressIndicator(),
                 error: (_, _) => const Text('Unable to run diagnostic clustering right now.'),
                 data: (insight) => Text(insight, style: const TextStyle(fontSize: 14, height: 1.4)),
@@ -256,8 +256,8 @@ class _SessionTile extends StatelessWidget {
     final scoreColor = session.score >= 80
         ? Colors.greenAccent
         : session.score >= 50
-            ? Colors.orangeAccent
-            : Colors.redAccent;
+        ? Colors.orangeAccent
+        : Colors.redAccent;
     final unfinished = session.answered < session.total;
 
     return Container(
@@ -307,7 +307,7 @@ class _SessionTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${session.passed}/${session.total} correct',
+                  '${session.passed}/${session.total} correct${session.points > 0 ? '  ·  +${session.points} pts' : ''}',
                   style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.5)),
                 ),
               ],
@@ -329,10 +329,7 @@ class _Tag extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(left: 8),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(6),
-      ),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
       child: Text(text, style: const TextStyle(fontSize: 10, letterSpacing: 0.8, color: Colors.white54)),
     );
   }

@@ -4,20 +4,23 @@
 //
 // It lives outside test/ so that `flutter test` in CI does not run it.
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:docent/main.dart';
+import 'package:docent/theme/app_themes.dart';
 import 'package:docent/models/game_state.dart';
 import 'package:docent/services/backend_service.dart';
 import 'package:docent/state/game_state_notifier.dart';
 import 'package:docent/ui/screens/auth_screen.dart';
 import 'package:docent/ui/screens/main_navigation_screen.dart';
 import 'package:docent/ui/screens/results_screen.dart';
+import 'package:docent/ui/screens/settings_screen.dart';
+import 'package:docent/models/player.dart';
+import 'package:docent/services/settings_service.dart';
+import 'package:docent/state/player_state.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'render_helpers.dart';
 
 const _outDir = 'docs/screenshots';
 const _phone = Size(390, 844);
@@ -41,6 +44,38 @@ class _PresetGame extends GameStateNotifier {
   GameState build() => preset;
 }
 
+class _PresetProfile extends ProfileNotifier {
+  @override
+  PlayerProfile build() => _profile;
+
+  @override
+  Future<void> refresh() async {}
+}
+
+const _profile = PlayerProfile(
+  points: 640,
+  lifetimePoints: 1190,
+  streak: 4,
+  activeSprite: 'headphones',
+  ownedSprites: ['student', 'beanie', 'headphones'],
+);
+
+List<ShopItem> get _shop => [
+  for (final (id, price) in const [
+    ('student', 0),
+    ('beanie', 150),
+    ('headphones', 250),
+    ('gradcap', 400),
+    ('labcoat', 500),
+    ('wizard', 600),
+    ('crown', 1000),
+    ('robot', 1200),
+    ('cat', 1500),
+    ('ghost', 2000),
+  ])
+    ShopItem(id: id, price: price, owned: _profile.ownedSprites.contains(id)),
+];
+
 final _history = HistoryData(
   dueReviews: 3,
   sessions: const [
@@ -53,6 +88,7 @@ final _history = HistoryData(
       passed: 2,
       answered: 3,
       total: 3,
+      points: 140,
     ),
     SessionHistoryItem(
       sessionId: 4,
@@ -63,6 +99,7 @@ final _history = HistoryData(
       passed: 4,
       answered: 6,
       total: 6,
+      points: 385,
     ),
     SessionHistoryItem(
       sessionId: 3,
@@ -73,6 +110,7 @@ final _history = HistoryData(
       passed: 7,
       answered: 8,
       total: 8,
+      points: 610,
     ),
     SessionHistoryItem(
       sessionId: 2,
@@ -83,6 +121,7 @@ final _history = HistoryData(
       passed: 2,
       answered: 5,
       total: 5,
+      points: 95,
     ),
   ],
 );
@@ -92,48 +131,7 @@ const _insight =
     'You name the right concept (scattering, wavelength, equilibrium) but stop before explaining '
     'the cause. Try finishing each answer with "...and that happens because...".';
 
-Future<void> _loadFonts() async {
-  final root = Platform.environment['FLUTTER_ROOT'] ?? _flutterRootFromExecutable();
-  final fonts = '$root/bin/cache/artifacts/material_fonts';
-  Future<ByteData> load(String name) async =>
-      ByteData.sublistView(await File('$fonts/$name').readAsBytes());
-
-  await (FontLoader('Roboto')
-        ..addFont(load('roboto-regular.ttf'))
-        ..addFont(load('roboto-medium.ttf'))
-        ..addFont(load('roboto-bold.ttf'))
-        ..addFont(load('roboto-italic.ttf')))
-      .load();
-  await (FontLoader('MaterialIcons')..addFont(load('materialicons-regular.otf'))).load();
-}
-
-String _flutterRootFromExecutable() {
-  var dir = File(Platform.resolvedExecutable).parent;
-  while (!Directory('${dir.path}/bin/cache').existsSync()) {
-    if (dir.parent.path == dir.path) throw StateError('Set FLUTTER_ROOT to your Flutter SDK');
-    dir = dir.parent;
-  }
-  return dir.path;
-}
-
 final _boundaryKey = GlobalKey();
-
-/// The app theme, with Roboto (Android's system font) named explicitly so text renders in tests.
-ThemeData _theme() {
-  const r = TextStyle(fontFamily: 'Roboto');
-  const roboto = TextTheme(
-    displayLarge: r, displayMedium: r, displaySmall: r,
-    headlineLarge: r, headlineMedium: r, headlineSmall: r,
-    titleLarge: r, titleMedium: r, titleSmall: r,
-    bodyLarge: r, bodyMedium: r, bodySmall: r,
-    labelLarge: r, labelMedium: r, labelSmall: r,
-  );
-  final theme = docentTheme();
-  return theme.copyWith(
-    textTheme: roboto.merge(theme.textTheme),
-    primaryTextTheme: roboto.merge(theme.primaryTextTheme),
-  );
-}
 
 Future<void> _shoot(
   WidgetTester tester,
@@ -141,6 +139,7 @@ Future<void> _shoot(
   required Widget home,
   GameState? game,
   int tab = 0,
+  String themeId = 'purple',
 }) async {
   tester.view
     ..physicalSize = _phone
@@ -155,22 +154,24 @@ Future<void> _shoot(
         historyProvider.overrideWith((ref) => _history),
         weaknessProvider.overrideWith((ref) => _insight),
         bottomNavProvider.overrideWith((ref) => tab),
+        profileProvider.overrideWith(_PresetProfile.new),
+        shopProvider.overrideWith((ref) => _shop),
+        initialSettingsProvider.overrideWithValue(AppSettings(themeId: themeId)),
       ],
       child: RepaintBoundary(
         key: _boundaryKey,
-        child: MaterialApp(debugShowCheckedModeBanner: false, theme: _theme(), home: home),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: robotoTheme(docentTheme(AppThemes.byId(themeId))),
+          home: home,
+        ),
       ),
     ),
   );
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 400));
 
-  await tester.runAsync(() async {
-    final boundary = _boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: _pixelRatio);
-    final png = await image.toByteData(format: ui.ImageByteFormat.png);
-    await File('$_outDir/$name.png').writeAsBytes(png!.buffer.asUint8List());
-  });
+  await savePng(tester, _boundaryKey, '$_outDir/$name.png', pixelRatio: _pixelRatio);
 
   // Unmount so the visualizer's animation stops before the test ends.
   await tester.pumpWidget(const SizedBox());
@@ -181,7 +182,7 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     Directory(_outDir).createSync(recursive: true);
-    await _loadFonts();
+    await loadTestFonts();
   });
 
   testWidgets('sign in', (tester) async {
@@ -208,9 +209,8 @@ void main() {
         questions: _questions,
         currentIndex: 1,
         attemptsUsed: 1,
-        outcomes: const {
-          1: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: ''),
-        },
+        outcomes: const {1: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: '', points: 90)},
+        speaking: true,
         userTranscript: 'Because blue light is stronger, so the air bounces it around more.',
         aiMessage: "Stronger how, though? What's different about blue light that makes the air scatter it?",
       ),
@@ -227,16 +227,17 @@ void main() {
         sessionId: 4,
         questions: _questions,
         outcomes: const {
-          1: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: ''),
-          2: QuestionOutcome(passed: true, skipped: false, attempts: 2, feedback: ''),
+          1: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: '', points: 90),
+          2: QuestionOutcome(passed: true, skipped: false, attempts: 2, feedback: '', points: 35),
           3: QuestionOutcome(
             passed: false,
             skipped: false,
             attempts: 2,
+            points: 10,
             feedback: "You didn't mention that sunlight has little violet and our eyes are less sensitive to it.",
           ),
-          4: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: ''),
-          5: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: ''),
+          4: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: '', points: 80),
+          5: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: '', points: 108),
           6: QuestionOutcome(passed: false, skipped: true, attempts: 1, feedback: ''),
         },
       ),
@@ -244,6 +245,14 @@ void main() {
   });
 
   testWidgets('progress', (tester) async {
-    await _shoot(tester, 'progress', home: const MainNavigationScreen(), tab: 1);
+    await _shoot(tester, 'progress', home: const MainNavigationScreen(), tab: 2);
+  });
+
+  testWidgets('student shop', (tester) async {
+    await _shoot(tester, 'student', home: const MainNavigationScreen(), tab: 1);
+  });
+
+  testWidgets('settings', (tester) async {
+    await _shoot(tester, 'settings', home: const SettingsScreen(), themeId: 'ocean');
   });
 }

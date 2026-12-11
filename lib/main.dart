@@ -2,36 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'services/backend_service.dart';
+import 'services/settings_service.dart';
+import 'sprites/sprite_catalog.dart';
+import 'sprites/student_art.dart';
 import 'state/game_state_notifier.dart';
+import 'state/player_state.dart';
+import 'theme/app_themes.dart';
 import 'ui/screens/auth_screen.dart';
 import 'ui/screens/main_navigation_screen.dart';
 
-void main() {
-  runApp(const ProviderScope(child: DocentApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = await SettingsService().load();
+  runApp(ProviderScope(overrides: [initialSettingsProvider.overrideWithValue(settings)], child: const DocentApp()));
 }
 
-ThemeData docentTheme() => ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: const Color(0xFF0F0C1B),
-      colorScheme: const ColorScheme.dark(
-        primary: Color(0xFF7C4DFF),
-        secondary: Color(0xFF3E00FF),
-        surface: Color(0xFF1A1628),
-      ),
-      textTheme: const TextTheme(
-        bodyLarge: TextStyle(color: Color(0xFFE2E1E6)),
-        bodyMedium: TextStyle(color: Color(0xFFA5A2B0)),
-      ),
-    );
-
-class DocentApp extends StatelessWidget {
+class DocentApp extends ConsumerWidget {
   const DocentApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp(
       title: 'Docent',
       debugShowCheckedModeBanner: false,
-      theme: docentTheme(),
+      theme: docentTheme(ref.watch(themeSpecProvider)),
       home: const AuthWrapper(),
     );
   }
@@ -98,10 +92,12 @@ class _AuthWrapperState extends ConsumerState<AuthWrapper> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (_error == null)
-                const CircularProgressIndicator(color: Color(0xFF7C4DFF))
-              else
-                const Icon(Icons.cloud_off, size: 48, color: Colors.white54),
+              StudentSprite(
+                pose: _error == null ? StudentPose.sleeping : StudentPose.lost,
+                skinId: ref.watch(settingsProvider).spriteId,
+                theme: ref.watch(themeSpecProvider),
+                size: 160,
+              ),
               const SizedBox(height: 24),
               Text(
                 _error == null ? _loadingMessage : 'Offline: $_error',
@@ -110,11 +106,7 @@ class _AuthWrapperState extends ConsumerState<AuthWrapper> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _checkAuth,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
-                ),
+                FilledButton.icon(onPressed: _checkAuth, icon: const Icon(Icons.refresh), label: const Text('Retry')),
               ],
             ],
           ),

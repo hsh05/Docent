@@ -13,6 +13,7 @@ from sklearn.cluster import KMeans
 from sqlalchemy.orm import Session
 
 import ai
+import gamification
 import models
 import srs
 from auth import create_access_token, get_current_user, get_password_hash, verify_password
@@ -193,6 +194,9 @@ def _answer_response(
     transcript: str,
     feedback: str,
     audio: Optional[bytes],
+    user: models.User,
+    points_earned: int = 0,
+    strength: Optional[int] = None,
 ) -> dict:
     upcoming = next_unanswered(session) if final else None
     return {
@@ -208,6 +212,10 @@ def _answer_response(
         "next_question": question_payload(upcoming) if upcoming else None,
         "session_complete": final and upcoming is None,
         "audio_base64": base64.b64encode(audio).decode("ascii") if audio else None,
+        "strength": strength,
+        "points_earned": points_earned,
+        "first_try": question.attempts == 1,
+        **gamification.profile(user),
     }
 
 
@@ -260,12 +268,20 @@ async def answer_question(
     question.answer_transcript = transcript
     question.feedback = grade["feedback"] or None
 
+    question.strength = grade.get("strength")
+
     passed = grade["verdict"] == "correct"
     follow_up = grade["follow_up"]
     # A wrong answer only gets another try if there are tries left and a follow-up to ask.
     final = passed or is_last_attempt or not follow_up
+    points_earned = 0
     if final:
         finalize_question(db, question, passed, now)
+        points_earned = gamification.award(
+            current_user, question,
+            passed=passed, first_try=question.attempts == 1,
+            strength=question.strength, is_review=question.source_question_id is not None,
+        )
     db.commit()
     db.refresh(session)
 
@@ -287,6 +303,7 @@ async def answer_question(
         session, question,
         verdict=grade["verdict"], final=final, spoken=spoken,
         transcript=transcript, feedback=grade["feedback"], audio=audio_reply,
+        user=current_user, points_earned=points_earned, strength=question.strength,
     )
 
 
@@ -303,6 +320,7 @@ def skip_question(
     question.attempts = max(question.attempts, 1)
     question.feedback = question.feedback or "Skipped."
     finalize_question(db, question, False, utcnow())
+    gamification.award(current_user, question, passed=False, first_try=False, strength=None, is_review=False)
     db.commit()
     db.refresh(session)
 
@@ -314,7 +332,7 @@ def skip_question(
     return _answer_response(
         session, question,
         verdict="skipped", final=True, spoken=spoken,
-        transcript="", feedback=question.feedback, audio=None,
+        transcript="", feedback=question.feedback, audio=None, user=current_user,
     )
 
 
@@ -397,7 +415,51 @@ async def start_daily_review(
 
 @app.get("/api/users/me")
 def get_me(current_user: models.User = Depends(get_current_user)):
-    return {"id": current_user.id, "username": current_user.username}
+    return {"id": current_user.id, "username": current_user.username, **gamification.profile(current_user)}
+
+
+# ---------------------------------------------------------------------------
+# Sprite shop
+# ---------------------------------------------------------------------------
+
+def _shop_item(item_id: str) -> int:
+    if item_id not in gamification.SHOP:
+        raise HTTPException(status_code=404, detail="No such sprite.")
+    return gamification.SHOP[item_id]
+
+
+@app.get("/api/shop")
+def get_shop(current_user: models.User = Depends(get_current_user)):
+    owned = set(gamification.owned(current_user))
+    return {
+        **gamification.profile(current_user),
+        "items": [{"id": i, "price": p, "owned": i in owned} for i, p in gamification.SHOP.items()],
+    }
+
+
+@app.post("/api/shop/{item_id}/buy")
+def buy_sprite(item_id: str, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    price = _shop_item(item_id)
+    owned = gamification.owned(current_user)
+    if item_id in owned:
+        raise HTTPException(status_code=409, detail="You already own this sprite.")
+    if (current_user.points or 0) < price:
+        raise HTTPException(status_code=400, detail="Not enough points yet.")
+    current_user.points -= price
+    current_user.owned_sprites = ",".join([*owned, item_id])
+    current_user.active_sprite = item_id  # wear it straight away
+    db.commit()
+    return gamification.profile(current_user)
+
+
+@app.post("/api/shop/{item_id}/equip")
+def equip_sprite(item_id: str, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _shop_item(item_id)
+    if item_id not in gamification.owned(current_user):
+        raise HTTPException(status_code=403, detail="Buy this sprite first.")
+    current_user.active_sprite = item_id
+    db.commit()
+    return gamification.profile(current_user)
 
 
 @app.get("/api/users/history")
@@ -427,6 +489,7 @@ def get_user_history(
             "passed": passed,
             "answered": answered,
             "total": total,
+            "points": sum(q.points or 0 for q in session.questions),
         })
 
     due_count = (

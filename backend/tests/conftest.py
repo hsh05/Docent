@@ -41,6 +41,7 @@ class FakeAI:
         verdict = self.grades.pop(0) if self.grades else "correct"
         return {
             "verdict": verdict,
+            "strength": {"correct": 8, "partial": 5, "incorrect": 1}[verdict],
             "feedback": "" if verdict == "correct" else "Missed the key idea.",
             "reply": "Oh, I get it!" if verdict == "correct" else "Hmm, I'm confused.",
             "follow_up": "" if verdict == "correct" or kwargs["is_last_attempt"] else "But why?",

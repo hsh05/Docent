@@ -140,3 +140,10 @@ def test_weakness_insight_is_cached(client, auth_headers, fake_ai, monkeypatch):
     import ai
     monkeypatch.setattr(ai, "embed", boom)
     assert client.get("/api/users/weakness-insight", headers=auth_headers).json()["insight"] == first
+
+
+def test_strength_is_clamped_to_verdict():
+    import ai
+    assert ai._clamp_strength(10, "incorrect") == 3
+    assert ai._clamp_strength("x", "partial") == 5
+    assert ai._clamp_strength(6.6, "correct") == 7

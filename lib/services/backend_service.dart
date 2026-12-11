@@ -8,13 +8,11 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/game_state.dart';
+import '../models/player.dart';
 
 /// Override at build time, e.g. for a local backend:
 /// flutter run --dart-define=DOCENT_API_URL=http://10.0.2.2:8000
-const String _apiRoot = String.fromEnvironment(
-  'DOCENT_API_URL',
-  defaultValue: 'https://docent-um0q.onrender.com',
-);
+const String _apiRoot = String.fromEnvironment('DOCENT_API_URL', defaultValue: 'https://docent-um0q.onrender.com');
 
 /// A request failed with a message that is safe to show to the user.
 class ApiException implements Exception {
@@ -43,13 +41,11 @@ class SessionData {
   });
 
   factory SessionData.fromJson(Map<String, dynamic> json) => SessionData(
-        sessionId: json['session_id'] as int,
-        questions: (json['questions'] as List)
-            .map((q) => SessionQuestion.fromJson(q as Map<String, dynamic>))
-            .toList(),
-        maxAttempts: json['max_attempts'] as int? ?? 2,
-        summary: json['transcript_summary'] as String? ?? '',
-      );
+    sessionId: json['session_id'] as int,
+    questions: (json['questions'] as List).map((q) => SessionQuestion.fromJson(q as Map<String, dynamic>)).toList(),
+    maxAttempts: json['max_attempts'] as int? ?? 2,
+    summary: json['transcript_summary'] as String? ?? '',
+  );
 }
 
 class AnswerResult {
@@ -65,6 +61,14 @@ class AnswerResult {
   final bool sessionComplete;
   final String? audioPath;
 
+  /// 0-10 grade of the explanation; null when skipped.
+  final int? strength;
+  final int pointsEarned;
+  final bool firstTry;
+
+  /// The player's points and streak after this answer (null if the server sent none).
+  final PlayerProfile? profile;
+
   const AnswerResult({
     required this.questionId,
     required this.verdict,
@@ -77,6 +81,10 @@ class AnswerResult {
     required this.nextQuestion,
     required this.sessionComplete,
     required this.audioPath,
+    this.strength,
+    this.pointsEarned = 0,
+    this.firstTry = false,
+    this.profile,
   });
 }
 
@@ -89,6 +97,7 @@ class SessionHistoryItem {
   final int passed;
   final int answered;
   final int total;
+  final int points;
 
   const SessionHistoryItem({
     required this.sessionId,
@@ -99,18 +108,20 @@ class SessionHistoryItem {
     required this.passed,
     required this.answered,
     required this.total,
+    this.points = 0,
   });
 
   factory SessionHistoryItem.fromJson(Map<String, dynamic> json) => SessionHistoryItem(
-        sessionId: json['session_id'] as int,
-        isReview: json['kind'] == 'review',
-        date: json['date'] as String? ?? '',
-        topicPreview: json['topic_preview'] as String? ?? '',
-        score: (json['score'] as num).toDouble(),
-        passed: json['passed'] as int,
-        answered: json['answered'] as int? ?? json['total'] as int,
-        total: json['total'] as int,
-      );
+    sessionId: json['session_id'] as int,
+    isReview: json['kind'] == 'review',
+    date: json['date'] as String? ?? '',
+    topicPreview: json['topic_preview'] as String? ?? '',
+    score: (json['score'] as num).toDouble(),
+    passed: json['passed'] as int,
+    answered: json['answered'] as int? ?? json['total'] as int,
+    total: json['total'] as int,
+    points: json['points'] as int? ?? 0,
+  );
 }
 
 class HistoryData {
@@ -153,8 +164,8 @@ class BackendService {
     final message = detail is String
         ? detail
         : response.statusCode == 401
-            ? 'Your session expired. Please sign in again.'
-            : 'Server error (${response.statusCode}). Please try again.';
+        ? 'Your session expired. Please sign in again.'
+        : 'Server error (${response.statusCode}). Please try again.';
     throw ApiException(message, response.statusCode);
   }
 
@@ -194,17 +205,11 @@ class BackendService {
   }
 
   Future<void> register(String username, String password) async {
-    await _send(() => http.post(
-          _uri('/auth/register'),
-          body: {'username': username, 'password': password},
-        ));
+    await _send(() => http.post(_uri('/auth/register'), body: {'username': username, 'password': password}));
   }
 
   Future<void> login(String username, String password) async {
-    final json = await _send(() => http.post(
-          _uri('/auth/login'),
-          body: {'username': username, 'password': password},
-        ));
+    final json = await _send(() => http.post(_uri('/auth/login'), body: {'username': username, 'password': password}));
     _token = json['access_token'] as String;
     await _storage.write(key: _tokenKey, value: _token);
   }
@@ -230,8 +235,7 @@ class BackendService {
     String lastError = 'Unknown network error';
     for (int i = 0; i < 3; i++) {
       try {
-        final response =
-            await http.get(_uri('/health')).timeout(const Duration(seconds: 60));
+        final response = await http.get(_uri('/health')).timeout(const Duration(seconds: 60));
         if (response.statusCode != 502 && response.statusCode != 503) return null;
         lastError = 'Server error: ${response.statusCode}';
       } catch (e) {
@@ -257,10 +261,7 @@ class BackendService {
 
   Future<AnswerResult> answerQuestion(int sessionId, int questionId, String audioFilePath) async {
     _requireToken();
-    final request = http.MultipartRequest(
-      'POST',
-      _uri('/sessions/$sessionId/questions/$questionId/answer'),
-    )
+    final request = http.MultipartRequest('POST', _uri('/sessions/$sessionId/questions/$questionId/answer'))
       ..headers.addAll(_authHeaders)
       ..files.add(await http.MultipartFile.fromPath('audio_file', audioFilePath));
     return _parseAnswer(await _sendMultipart(request));
@@ -268,10 +269,9 @@ class BackendService {
 
   Future<AnswerResult> skipQuestion(int sessionId, int questionId) async {
     _requireToken();
-    final json = await _send(() => http.post(
-          _uri('/sessions/$sessionId/questions/$questionId/skip'),
-          headers: _authHeaders,
-        ));
+    final json = await _send(
+      () => http.post(_uri('/sessions/$sessionId/questions/$questionId/skip'), headers: _authHeaders),
+    );
     return _parseAnswer(json);
   }
 
@@ -297,6 +297,10 @@ class BackendService {
       nextQuestion: next == null ? null : SessionQuestion.fromJson(next as Map<String, dynamic>),
       sessionComplete: json['session_complete'] as bool? ?? false,
       audioPath: audioPath,
+      strength: json['strength'] as int?,
+      pointsEarned: json['points_earned'] as int? ?? 0,
+      firstTry: json['first_try'] as bool? ?? false,
+      profile: json.containsKey('points') ? PlayerProfile.fromJson(json) : null,
     );
   }
 
@@ -319,6 +323,27 @@ class BackendService {
         .map((item) => SessionHistoryItem.fromJson(item as Map<String, dynamic>))
         .toList();
     return HistoryData(sessions: sessions, dueReviews: json['due_reviews'] as int? ?? 0);
+  }
+
+  Future<PlayerProfile> getProfile() async {
+    _requireToken();
+    return PlayerProfile.fromJson(await _send(() => http.get(_uri('/users/me'), headers: _authHeaders)));
+  }
+
+  Future<List<ShopItem>> getShop() async {
+    _requireToken();
+    final json = await _send(() => http.get(_uri('/shop'), headers: _authHeaders));
+    return (json['items'] as List? ?? []).map((i) => ShopItem.fromJson(i as Map<String, dynamic>)).toList();
+  }
+
+  Future<PlayerProfile> buySprite(String id) async {
+    _requireToken();
+    return PlayerProfile.fromJson(await _send(() => http.post(_uri('/shop/$id/buy'), headers: _authHeaders)));
+  }
+
+  Future<PlayerProfile> equipSprite(String id) async {
+    _requireToken();
+    return PlayerProfile.fromJson(await _send(() => http.post(_uri('/shop/$id/equip'), headers: _authHeaders)));
   }
 
   Future<String> fetchWeaknessInsight() async {

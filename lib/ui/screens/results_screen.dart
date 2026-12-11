@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/game_state.dart';
+import '../../sprites/sprite_catalog.dart';
+import '../../sprites/student_art.dart';
 import '../../state/game_state_notifier.dart';
+import '../../state/player_state.dart';
 
 class ResultsScreen extends ConsumerWidget {
   const ResultsScreen({super.key});
 
-  static const passMark = 60.0;
+  static const passMark = GameState.passMark;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,6 +47,13 @@ class ResultsScreen extends ConsumerWidget {
                     ),
                     child: Column(
                       children: [
+                        StudentSprite(
+                          pose: isWin ? StudentPose.won : StudentPose.lost,
+                          skinId: ref.watch(profileProvider).activeSprite,
+                          theme: ref.watch(themeSpecProvider),
+                          size: 112,
+                        ),
+                        const SizedBox(height: 8),
                         Text(
                           '${percentage.toStringAsFixed(0)}%',
                           style: const TextStyle(fontSize: 64, fontWeight: FontWeight.bold, color: Colors.white),
@@ -50,11 +61,12 @@ class ResultsScreen extends ConsumerWidget {
                         const SizedBox(height: 8),
                         Text(
                           isWin ? 'Passed! Great teaching.' : 'Needs review',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(color: isWin ? Colors.greenAccent : Colors.redAccent),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.titleLarge?.copyWith(color: isWin ? Colors.greenAccent : Colors.redAccent),
                         ),
+                        const SizedBox(height: 12),
+                        _PointsBadge(points: gameState.sessionPoints, balance: ref.watch(profileProvider).points),
                         if (missed > 0) ...[
                           const SizedBox(height: 8),
                           Text(
@@ -69,10 +81,9 @@ class ResultsScreen extends ConsumerWidget {
                   const SizedBox(height: 28),
                   Text(
                     'Question Breakdown',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold, color: Colors.white70),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: Colors.white70),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -85,16 +96,16 @@ class ResultsScreen extends ConsumerWidget {
                         final note = outcome == null
                             ? 'Not answered'
                             : outcome.skipped
-                                ? 'Skipped'
-                                : passed
-                                    ? (outcome.attempts > 1 ? 'Got it on the follow-up' : 'Nailed it first try')
-                                    : outcome.feedback;
+                            ? 'Skipped'
+                            : passed
+                            ? (outcome.attempts > 1 ? 'Got it on the follow-up' : 'Nailed it first try')
+                            : outcome.feedback;
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1A1628),
+                            color: Theme.of(context).colorScheme.surface,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Row(
@@ -118,6 +129,16 @@ class ResultsScreen extends ConsumerWidget {
                                   ],
                                 ),
                               ),
+                              if (outcome != null) ...[
+                                const SizedBox(width: 12),
+                                Text(
+                                  '+${outcome.points}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: outcome.points > 0 ? Colors.amberAccent : Colors.white38,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         );
@@ -145,6 +166,32 @@ class ResultsScreen extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PointsBadge extends StatelessWidget {
+  final int points;
+  final int balance;
+
+  const _PointsBadge({required this.points, required this.balance});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.stars, color: Colors.amberAccent, size: 20),
+          const SizedBox(width: 6),
+          Text(
+            '+$points points  ·  $balance to spend',
+            style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }

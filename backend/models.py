@@ -20,6 +20,14 @@ class User(Base):
     insight_text = Column(Text, nullable=True)
     insight_key = Column(String(64), nullable=True)
 
+    # Gamification: points to spend in the sprite shop, the current run of
+    # first-try correct answers, and the student sprites the user owns.
+    points = Column(Integer, nullable=False, default=0, server_default="0")
+    lifetime_points = Column(Integer, nullable=False, default=0, server_default="0")
+    streak = Column(Integer, nullable=False, default=0, server_default="0")
+    owned_sprites = Column(Text, nullable=False, default="student", server_default="student")  # comma-separated ids
+    active_sprite = Column(String(32), nullable=False, default="student", server_default="student")
+
     sessions = relationship("StudySession", back_populates="owner")
 
 
@@ -56,6 +64,8 @@ class QuestionResult(Base):
     answered_at = Column(DateTime(timezone=True), nullable=True)  # set once the result is final
     answer_transcript = Column(Text, nullable=True)
     feedback = Column(Text, nullable=True)  # what the answer was missing
+    strength = Column(Integer, nullable=True)  # 0-10, from the grader; None if skipped
+    points = Column(Integer, nullable=False, default=0, server_default="0")
 
     # Spaced repetition (Leitner boxes). Only set on questions from study sessions
     # that were failed; next_review_at is None once the concept is mastered.

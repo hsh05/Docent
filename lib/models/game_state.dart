@@ -1,3 +1,5 @@
+import '../sprites/student_art.dart';
+
 enum GameStatus {
   /// Waiting for the user to record their topic summary ("brain dump").
   setup,
@@ -30,12 +32,18 @@ class QuestionOutcome {
   final bool skipped;
   final int attempts;
   final String feedback;
+  final int points;
+
+  /// 0-10 grade of the final explanation; null when skipped.
+  final int? strength;
 
   const QuestionOutcome({
     required this.passed,
     required this.skipped,
     required this.attempts,
     required this.feedback,
+    this.points = 0,
+    this.strength,
   });
 }
 
@@ -59,6 +67,15 @@ class GameState {
   /// A problem to show the user (cleared on the next action).
   final String? error;
 
+  /// The student's reaction to the last answer, shown briefly before it speaks.
+  final StudentPose? reaction;
+
+  /// Points from the last answer (shown with the reaction).
+  final int lastPoints;
+
+  /// True while the student's spoken reply plays.
+  final bool speaking;
+
   const GameState({
     required this.status,
     required this.sessionId,
@@ -72,32 +89,54 @@ class GameState {
     required this.aiMessage,
     required this.userTranscript,
     required this.error,
+    this.reaction,
+    this.lastPoints = 0,
+    this.speaking = false,
   });
 
   factory GameState.initial() => const GameState(
-        status: GameStatus.setup,
-        sessionId: null,
-        isReview: false,
-        currentDecibels: -60.0,
-        questions: [],
-        currentIndex: 0,
-        attemptsUsed: 0,
-        maxAttempts: 2,
-        outcomes: {},
-        aiMessage: "Ready to learn! Tap the mic and explain what we're studying today.",
-        userTranscript: '',
-        error: null,
-      );
+    status: GameStatus.setup,
+    sessionId: null,
+    isReview: false,
+    currentDecibels: -60.0,
+    questions: [],
+    currentIndex: 0,
+    attemptsUsed: 0,
+    maxAttempts: 2,
+    outcomes: {},
+    aiMessage: "Ready to learn! Tap the mic and explain what we're studying today.",
+    userTranscript: '',
+    error: null,
+  );
 
   bool get hasSession => sessionId != null;
 
-  SessionQuestion? get currentQuestion =>
-      currentIndex < questions.length ? questions[currentIndex] : null;
+  SessionQuestion? get currentQuestion => currentIndex < questions.length ? questions[currentIndex] : null;
 
   int get correctCount => outcomes.values.where((o) => o.passed).length;
 
-  double get currentPercentage =>
-      questions.isEmpty ? 0.0 : correctCount / questions.length * 100;
+  int get sessionPoints => outcomes.values.fold(0, (sum, o) => sum + o.points);
+
+  /// What the student is doing right now.
+  StudentPose get pose {
+    if (reaction != null) return reaction!;
+    switch (status) {
+      case GameStatus.recording:
+        return StudentPose.listening;
+      case GameStatus.processing:
+        return StudentPose.thinking;
+      case GameStatus.gameOver:
+        return currentPercentage >= passMark ? StudentPose.won : StudentPose.lost;
+      case GameStatus.setup:
+      case GameStatus.awaitingAnswer:
+        return speaking ? StudentPose.talking : StudentPose.idle;
+    }
+  }
+
+  /// Score needed to count a session as passed.
+  static const passMark = 60.0;
+
+  double get currentPercentage => questions.isEmpty ? 0.0 : correctCount / questions.length * 100;
 
   GameState copyWith({
     GameStatus? status,
@@ -113,6 +152,10 @@ class GameState {
     String? userTranscript,
     String? error,
     bool clearError = false,
+    StudentPose? reaction,
+    bool clearReaction = false,
+    int? lastPoints,
+    bool? speaking,
   }) {
     return GameState(
       status: status ?? this.status,
@@ -127,6 +170,9 @@ class GameState {
       aiMessage: aiMessage ?? this.aiMessage,
       userTranscript: userTranscript ?? this.userTranscript,
       error: clearError ? null : (error ?? this.error),
+      reaction: clearReaction ? null : (reaction ?? this.reaction),
+      lastPoints: lastPoints ?? this.lastPoints,
+      speaking: speaking ?? this.speaking,
     );
   }
 }

@@ -5,11 +5,7 @@ class AudioVisualizer extends StatefulWidget {
   final double currentDecibels;
   final bool isListening;
 
-  const AudioVisualizer({
-    super.key,
-    required this.currentDecibels,
-    required this.isListening,
-  });
+  const AudioVisualizer({super.key, required this.currentDecibels, required this.isListening});
 
   @override
   State<AudioVisualizer> createState() => _AudioVisualizerState();
@@ -21,10 +17,7 @@ class _AudioVisualizerState extends State<AudioVisualizer> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..repeat();
+    _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 500))..repeat();
   }
 
   @override
@@ -36,7 +29,7 @@ class _AudioVisualizerState extends State<AudioVisualizer> with SingleTickerProv
   double _normalizeDecibels(double db) {
     if (db < -60.0 || db.isInfinite) return 0.0;
     if (db > 0.0) return 1.0;
-    return (db + 60.0)/ 60.0;
+    return (db + 60.0) / 60.0;
   }
 
   @override
@@ -61,8 +54,8 @@ class _AudioVisualizerState extends State<AudioVisualizer> with SingleTickerProv
                   ),
                 );
               },
-          )
-        : _buildMutedLine(),
+            )
+          : _buildMutedLine(),
     );
   }
 
@@ -77,10 +70,7 @@ class _AudioVisualizerState extends State<AudioVisualizer> with SingleTickerProv
             width: 4,
             height: 4,
             margin: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: const BoxDecoration(
-              color: Color(0xFF3A3550),
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: Theme.of(context).colorScheme.outlineVariant, shape: BoxShape.circle),
           ),
         ),
       ),
@@ -93,11 +83,7 @@ class WavePainter extends CustomPainter {
   final double phase;
   final Color waveColor;
 
-  WavePainter({
-    required this.amplitude,
-    required this.phase,
-    required this.waveColor,
-  });
+  WavePainter({required this.amplitude, required this.phase, required this.waveColor});
 
   @override
   void paint(Canvas canvas, Size size) {

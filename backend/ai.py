@@ -86,7 +86,7 @@ async def evaluate_answer(
 ) -> dict:
     """Grade a spoken answer.
 
-    Returns {"verdict": "correct"|"partial"|"incorrect", "feedback": str,
+    Returns {"verdict": "correct"|"partial"|"incorrect", "strength": 0-10, "feedback": str,
              "reply": str, "follow_up": str}.
     """
     retry_context = ""
@@ -120,6 +120,10 @@ Grade the CONCEPT, not keywords:
 - "partial": on the right track but missing or fuzzy on something important.
 - "incorrect": wrong, empty, or off-topic.
 
+Also rate the explanation's "strength" from 0 to 10: 0 = empty or wrong, 5 = half the idea,
+8 = correct and clear, 10 = correct, clear and complete with the "why". It must agree with the
+verdict: "correct" is 7-10, "partial" is 3-6, "incorrect" is 0-3.
+
 Then write:
 - "feedback": one sentence for the teacher's results screen naming what was missing or wrong
   (empty if correct).
@@ -127,7 +131,8 @@ Then write:
   now. If not, sound genuinely confused about the specific gap.
 - {follow_up_rule}
 
-Return strictly JSON: {{"verdict": "...", "feedback": "...", "reply": "...", "follow_up": "..."}}"""
+Return strictly JSON:
+{{"verdict": "...", "strength": 0, "feedback": "...", "reply": "...", "follow_up": "..."}}"""
 
     data = await _chat_json(system_prompt, answer or "(no answer)")
     verdict = str(data.get("verdict", "incorrect")).lower()
@@ -135,10 +140,24 @@ Return strictly JSON: {{"verdict": "...", "feedback": "...", "reply": "...", "fo
         verdict = "incorrect"
     return {
         "verdict": verdict,
+        "strength": _clamp_strength(data.get("strength"), verdict),
         "feedback": str(data.get("feedback") or "").strip(),
         "reply": str(data.get("reply") or "Hmm, I'm a bit lost.").strip(),
         "follow_up": "" if is_last_attempt else str(data.get("follow_up") or "").strip(),
     }
+
+
+# Strength ranges each verdict must fall in, and the value used when the model gives none.
+_STRENGTH_RANGE = {"correct": (7, 10, 8), "partial": (3, 6, 5), "incorrect": (0, 3, 1)}
+
+
+def _clamp_strength(raw, verdict: str) -> int:
+    low, high, default = _STRENGTH_RANGE[verdict]
+    try:
+        value = round(float(raw))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, value))
 
 
 async def rephrase_for_review(questions: list[str]) -> list[str]:
