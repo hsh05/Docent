@@ -11,6 +11,7 @@ import 'package:docent/services/backend_service.dart';
 import 'package:docent/state/game_state_notifier.dart';
 import 'package:docent/ui/screens/auth_screen.dart';
 import 'package:docent/ui/screens/main_navigation_screen.dart';
+import 'package:docent/ui/screens/rank_up_screen.dart';
 import 'package:docent/ui/screens/results_screen.dart';
 import 'package:docent/ui/screens/settings_screen.dart';
 import 'package:docent/models/player.dart';
@@ -58,6 +59,19 @@ const _profile = PlayerProfile(
   streak: 4,
   activeSprite: 'headphones',
   ownedSprites: ['student', 'beanie', 'headphones'],
+  rating: 655,
+  peakRating: 655,
+  rank: RankInfo(tier: 'gold', division: 3, name: 'Gold III', floor: 600, nextAt: 700),
+);
+
+const _promotion = RatingChange(
+  before: 588,
+  after: 612,
+  delta: 24,
+  rankBefore: RankInfo(tier: 'silver', division: 1, name: 'Silver I', floor: 500, nextAt: 600),
+  rankAfter: RankInfo(tier: 'gold', division: 3, name: 'Gold III', floor: 600, nextAt: 700),
+  rankedUp: true,
+  unlockedSprites: ['laurel'],
 );
 
 List<ShopItem> get _shop => [
@@ -74,6 +88,9 @@ List<ShopItem> get _shop => [
     ('ghost', 2000),
   ])
     ShopItem(id: id, price: price, owned: _profile.ownedSprites.contains(id)),
+  const ShopItem(id: 'laurel', price: null, owned: true, rank: 'gold'),
+  const ShopItem(id: 'knight', price: null, owned: false, rank: 'diamond'),
+  const ShopItem(id: 'dragon', price: null, owned: false, rank: 'master'),
 ];
 
 final _history = HistoryData(
@@ -240,8 +257,13 @@ void main() {
           5: QuestionOutcome(passed: true, skipped: false, attempts: 1, feedback: '', points: 108),
           6: QuestionOutcome(passed: false, skipped: true, attempts: 1, feedback: ''),
         },
+        ratingChange: _promotion,
       ),
     );
+  });
+
+  testWidgets('rank up', (tester) async {
+    await _shoot(tester, 'rank-up', home: const RankUpScreen(change: _promotion));
   });
 
   testWidgets('progress', (tester) async {

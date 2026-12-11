@@ -2,7 +2,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
 /// Short game sounds in assets/sfx/ (made by tool/generate_sfx.py).
-enum Sfx { correct, weak, wrong, streak, won, lost, buy }
+enum Sfx { correct, weak, wrong, streak, won, lost, buy, rankup }
 
 class SfxService {
   late final AudioPlayer _player = AudioPlayer()..setPlayerMode(PlayerMode.lowLatency);

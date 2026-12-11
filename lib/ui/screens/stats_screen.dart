@@ -307,7 +307,7 @@ class _SessionTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${session.passed}/${session.total} correct${session.points > 0 ? '  ·  +${session.points} pts' : ''}',
+                  '${session.passed}/${session.total} correct${session.points > 0 ? '  ·  +${session.points} pts' : ''}${_ratingText(session.ratingDelta)}',
                   style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.5)),
                 ),
               ],
@@ -333,4 +333,9 @@ class _Tag extends StatelessWidget {
       child: Text(text, style: const TextStyle(fontSize: 10, letterSpacing: 0.8, color: Colors.white54)),
     );
   }
+}
+
+String _ratingText(int? delta) {
+  if (delta == null || delta == 0) return '';
+  return '  ·  ${delta > 0 ? '+' : ''}$delta rating';
 }

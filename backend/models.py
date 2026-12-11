@@ -28,6 +28,10 @@ class User(Base):
     owned_sprites = Column(Text, nullable=False, default="student", server_default="student")  # comma-separated ids
     active_sprite = Column(String(32), nullable=False, default="student", server_default="student")
 
+    # Ranked: skill rating moved by each finished study session (see ranked.py).
+    rating = Column(Integer, nullable=False, default=0, server_default="0")
+    peak_rating = Column(Integer, nullable=False, default=0, server_default="0")
+
     sessions = relationship("StudySession", back_populates="owner")
 
 
@@ -39,6 +43,7 @@ class StudySession(Base):
     topic_summary = Column(Text)
     kind = Column(String(16), nullable=False, default=SESSION_KIND_STUDY, server_default=SESSION_KIND_STUDY)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    rating_delta = Column(Integer, nullable=True)  # set once a finished study session is rated
 
     owner = relationship("User", back_populates="sessions")
     questions = relationship(

@@ -10,6 +10,7 @@ Points for a graded answer:
 from typing import Optional
 
 import models
+import ranked
 
 FIRST_TRY_RATE = 10
 FOLLOW_UP_RATE = 5
@@ -64,8 +65,11 @@ def award(user: models.User, question: models.QuestionResult, *, passed: bool, f
 
 
 def owned(user: models.User) -> list[str]:
+    """Bought sprites plus the ones unlocked by rank."""
     ids = [s for s in (user.owned_sprites or "").split(",") if s]
-    return ids if DEFAULT_SPRITE in ids else [DEFAULT_SPRITE, *ids]
+    if DEFAULT_SPRITE not in ids:
+        ids = [DEFAULT_SPRITE, *ids]
+    return [*ids, *(s for s in ranked.unlocked_rank_sprites(user) if s not in ids)]
 
 
 def profile(user: models.User) -> dict:
@@ -75,4 +79,5 @@ def profile(user: models.User) -> dict:
         "streak": user.streak or 0,
         "active_sprite": user.active_sprite or DEFAULT_SPRITE,
         "owned_sprites": owned(user),
+        **ranked.profile(user),
     }

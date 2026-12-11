@@ -187,6 +187,57 @@ final List<SpriteSkin> spriteCatalog = [
       const Patch(5, 23, ['_._._._._._._.']),
     ],
   ),
+
+  // Rank rewards: unlocked by reaching a tier, not bought (ids match RANK_SPRITES in backend/ranked.py).
+  SpriteSkin(
+    id: 'laurel',
+    name: 'Champion',
+    over: [
+      ...both(const Patch(3, 3, ['..g', '.gG', 'gG.', 'G..', 'gG.', '.G.'])),
+      const Patch(10, 16, ['r..r', '.rr.', '.GG.', '.gg.']),
+    ],
+  ),
+  const SpriteSkin(
+    id: 'knight',
+    name: 'Knight',
+    palette: {'Z': Color(0xFFB9C3D6), 'k': Color(0xFF6B7690), 'C': Color(0xFF7FE7FF)},
+    over: [
+      Patch(4, 0, [
+        '......CCCC......',
+        '.......CC.......',
+        '.....ZZZZZZ.....',
+        '...ZZZZZZZZZZ...',
+        '..ZZZZZZZZZZZZ..',
+        '.ZZZZZZZZZZZZZZ.',
+        'ZZZZZZZZZZZZZZZZ',
+        'Zkkkkkkkkkkkkkkk',
+        'Z..............Z',
+        'Z..............Z',
+        'Z..............Z',
+        'Z..............Z',
+        'Zk............kZ',
+      ]),
+    ],
+  ),
+  SpriteSkin(
+    id: 'dragon',
+    name: 'Dragon',
+    kind: SpriteKind.character,
+    palette: const {
+      'H': Color(0xFF2E7D4F),
+      'S': Color(0xFF6CD38A),
+      's': Color(0xFF3E9E5C),
+      'K': Color(0xFFFFB347),
+      'Z': Color(0xFFFFF1C9),
+      'O': Color(0xFFFF8A3D),
+    },
+    under: [
+      ...both(const Patch(1, 16, ['..O', '.OO', 'OOO', '.OO', '..O'])),
+    ],
+    over: [
+      ...both(const Patch(5, 1, ['Z..', 'ZZ.', '.ZZ'])),
+    ],
+  ),
 ];
 
 SpriteSkin skinById(String? id) => spriteCatalog.firstWhere((s) => s.id == id, orElse: () => spriteCatalog.first);

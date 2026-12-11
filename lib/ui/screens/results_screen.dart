@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/game_state.dart';
+import '../../models/player.dart';
+import '../../sprites/rank_badge.dart';
 import '../../sprites/sprite_catalog.dart';
 import '../../sprites/student_art.dart';
 import '../../state/game_state_notifier.dart';
@@ -67,6 +69,10 @@ class ResultsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 12),
                         _PointsBadge(points: gameState.sessionPoints, balance: ref.watch(profileProvider).points),
+                        if (gameState.ratingChange != null) ...[
+                          const SizedBox(height: 8),
+                          _RatingBadge(change: gameState.ratingChange!),
+                        ],
                         if (missed > 0) ...[
                           const SizedBox(height: 8),
                           Text(
@@ -190,6 +196,44 @@ class _PointsBadge extends StatelessWidget {
           Text(
             '+$points points  ·  $balance to spend',
             style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How the session moved the ranked rating.
+class _RatingBadge extends StatelessWidget {
+  final RatingChange change;
+
+  const _RatingBadge({required this.change});
+
+  @override
+  Widget build(BuildContext context) {
+    final up = change.delta >= 0;
+    final color = rankColor(change.rankAfter.tier);
+    final String note;
+    if (change.rankedUp) {
+      note = 'promoted to ${change.rankAfter.name}!';
+    } else if (change.rankedDown) {
+      note = 'down to ${change.rankAfter.name}';
+    } else {
+      note = change.rankAfter.name;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RankBadge(rank: change.rankAfter, size: 24),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '${up ? '+' : ''}${change.delta} rating  ·  $note',
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

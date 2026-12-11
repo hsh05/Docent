@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/player.dart';
 import '../../services/backend_service.dart';
 import '../../services/sfx_service.dart';
+import '../../sprites/rank_badge.dart';
 import '../../sprites/sprite_catalog.dart';
 import '../../sprites/student_art.dart';
 import '../../state/game_state_notifier.dart';
@@ -31,6 +32,16 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
     final profile = ref.read(profileProvider);
     if (item.owned && profile.activeSprite == item.id) return;
     final messenger = ScaffoldMessenger.of(context);
+    if (!item.owned && item.rank != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Reach ${_tierName(item.rank!)} rank to unlock ${skin.name}. Ranked rating rises with strong sessions.',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (!item.owned) {
       final confirmed = await showDialog<bool>(
@@ -78,6 +89,8 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
             _ProfileCard(profile: profile),
+            const SizedBox(height: 12),
+            _RankCard(profile: profile),
             const SizedBox(height: 20),
             Text(
               'Earn points by explaining well: strong first answers and streaks earn the most.',
@@ -109,7 +122,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                       item: item,
                       skin: skinById(item.id),
                       equipped: profile.activeSprite == item.id,
-                      affordable: profile.points >= item.price,
+                      affordable: item.price != null && profile.points >= item.price!,
                       busy: _busyId == item.id,
                       theme: theme,
                       onTap: _busyId == null ? () => _act(item, skinById(item.id)) : null,
@@ -231,6 +244,18 @@ class _ShopTile extends StatelessWidget {
       );
     } else if (item.owned) {
       label = const Text('Wear', style: TextStyle(color: Colors.white70));
+    } else if (item.rank != null) {
+      label = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lock, size: 14, color: rankColor(item.rank!)),
+          const SizedBox(width: 4),
+          Text(
+            _tierName(item.rank!),
+            style: TextStyle(fontWeight: FontWeight.bold, color: rankColor(item.rank!)),
+          ),
+        ],
+      );
     } else {
       label = Row(
         mainAxisSize: MainAxisSize.min,
@@ -253,6 +278,8 @@ class _ShopTile extends StatelessWidget {
               ? 'equipped'
               : item.owned
               ? 'owned'
+              : item.rank != null
+              ? 'unlocks at ${_tierName(item.rank!)} rank'
               : '${item.price} points'}',
       child: InkWell(
         onTap: onTap,
@@ -286,7 +313,7 @@ class _ShopTile extends StatelessWidget {
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
               ),
               Text(
-                skin.kind == SpriteKind.character ? 'Character' : 'Outfit',
+                item.rank != null ? 'Rank reward' : (skin.kind == SpriteKind.character ? 'Character' : 'Outfit'),
                 style: const TextStyle(color: Colors.white38, fontSize: 11),
               ),
               const SizedBox(height: 6),
@@ -294,6 +321,42 @@ class _ShopTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _tierName(String tier) => '${tier[0].toUpperCase()}${tier.substring(1)}';
+
+/// Ranked rating: the current rank and the way to the next division.
+class _RankCard extends StatelessWidget {
+  final PlayerProfile profile;
+
+  const _RankCard({required this.profile});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final rank = profile.rank;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: rankColor(rank.tier).withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RankProgress(rank: rank, rating: profile.rating),
+          const SizedBox(height: 10),
+          Text(
+            rank.nextAt == null
+                ? 'Top of the ladder. Keep teaching well to stay here.'
+                : '${rank.nextAt! - profile.rating} rating to the next rank. Strong study sessions raise it; weak ones lower it.',
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ],
       ),
     );
   }

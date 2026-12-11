@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 import ai
 import gamification
+import ranked
 import models
 import srs
 from auth import create_access_token, get_current_user, get_password_hash, verify_password
@@ -197,6 +198,7 @@ def _answer_response(
     user: models.User,
     points_earned: int = 0,
     strength: Optional[int] = None,
+    rating: Optional[dict] = None,
 ) -> dict:
     upcoming = next_unanswered(session) if final else None
     return {
@@ -215,6 +217,7 @@ def _answer_response(
         "strength": strength,
         "points_earned": points_earned,
         "first_try": question.attempts == 1,
+        "rating_change": rating,
         **gamification.profile(user),
     }
 
@@ -282,6 +285,7 @@ async def answer_question(
             passed=passed, first_try=question.attempts == 1,
             strength=question.strength, is_review=question.source_question_id is not None,
         )
+    rating = ranked.rate_session(current_user, session) if final else None
     db.commit()
     db.refresh(session)
 
@@ -303,7 +307,7 @@ async def answer_question(
         session, question,
         verdict=grade["verdict"], final=final, spoken=spoken,
         transcript=transcript, feedback=grade["feedback"], audio=audio_reply,
-        user=current_user, points_earned=points_earned, strength=question.strength,
+        user=current_user, points_earned=points_earned, strength=question.strength, rating=rating,
     )
 
 
@@ -321,6 +325,7 @@ def skip_question(
     question.feedback = question.feedback or "Skipped."
     finalize_question(db, question, False, utcnow())
     gamification.award(current_user, question, passed=False, first_try=False, strength=None, is_review=False)
+    rating = ranked.rate_session(current_user, session)
     db.commit()
     db.refresh(session)
 
@@ -332,7 +337,7 @@ def skip_question(
     return _answer_response(
         session, question,
         verdict="skipped", final=True, spoken=spoken,
-        transcript="", feedback=question.feedback, audio=None, user=current_user,
+        transcript="", feedback=question.feedback, audio=None, user=current_user, rating=rating,
     )
 
 
@@ -422,7 +427,10 @@ def get_me(current_user: models.User = Depends(get_current_user)):
 # Sprite shop
 # ---------------------------------------------------------------------------
 
-def _shop_item(item_id: str) -> int:
+def _shop_item(item_id: str) -> Optional[int]:
+    """The price of a sprite, or None for one that is unlocked by rank."""
+    if item_id in ranked.RANK_SPRITES:
+        return None
     if item_id not in gamification.SHOP:
         raise HTTPException(status_code=404, detail="No such sprite.")
     return gamification.SHOP[item_id]
@@ -433,20 +441,26 @@ def get_shop(current_user: models.User = Depends(get_current_user)):
     owned = set(gamification.owned(current_user))
     return {
         **gamification.profile(current_user),
-        "items": [{"id": i, "price": p, "owned": i in owned} for i, p in gamification.SHOP.items()],
+        "items": [
+            *({"id": i, "price": p, "owned": i in owned, "rank": None} for i, p in gamification.SHOP.items()),
+            *({"id": i, "price": None, "owned": i in owned, "rank": tier} for i, tier in ranked.RANK_SPRITES.items()),
+        ],
     }
 
 
 @app.post("/api/shop/{item_id}/buy")
 def buy_sprite(item_id: str, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     price = _shop_item(item_id)
+    if price is None:
+        raise HTTPException(status_code=400, detail=f"Reach {ranked.RANK_SPRITES[item_id].capitalize()} to unlock this one.")
     owned = gamification.owned(current_user)
     if item_id in owned:
         raise HTTPException(status_code=409, detail="You already own this sprite.")
     if (current_user.points or 0) < price:
         raise HTTPException(status_code=400, detail="Not enough points yet.")
     current_user.points -= price
-    current_user.owned_sprites = ",".join([*owned, item_id])
+    bought = [s for s in (current_user.owned_sprites or "").split(",") if s]
+    current_user.owned_sprites = ",".join([*bought, item_id])
     current_user.active_sprite = item_id  # wear it straight away
     db.commit()
     return gamification.profile(current_user)
@@ -456,7 +470,9 @@ def buy_sprite(item_id: str, current_user: models.User = Depends(get_current_use
 def equip_sprite(item_id: str, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     _shop_item(item_id)
     if item_id not in gamification.owned(current_user):
-        raise HTTPException(status_code=403, detail="Buy this sprite first.")
+        tier = ranked.RANK_SPRITES.get(item_id)
+        detail = f"Reach {tier.capitalize()} to unlock this one." if tier else "Buy this sprite first."
+        raise HTTPException(status_code=403, detail=detail)
     current_user.active_sprite = item_id
     db.commit()
     return gamification.profile(current_user)
@@ -490,6 +506,7 @@ def get_user_history(
             "answered": answered,
             "total": total,
             "points": sum(q.points or 0 for q in session.questions),
+            "rating_delta": session.rating_delta,
         })
 
     due_count = (

@@ -7,6 +7,8 @@ import '../../sprites/student_art.dart';
 import '../../state/game_state_notifier.dart';
 import '../../state/player_state.dart';
 import '../widgets/audio_visualizer.dart';
+import '../../sprites/rank_badge.dart';
+import 'rank_up_screen.dart';
 import 'results_screen.dart';
 import 'settings_screen.dart';
 
@@ -37,7 +39,10 @@ class HomeScreen extends ConsumerWidget {
       if (next.status == GameStatus.gameOver && previous?.status != GameStatus.gameOver) {
         ref.invalidate(historyProvider);
         ref.invalidate(weaknessProvider);
-        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResultsScreen()));
+        final navigator = Navigator.of(context);
+        navigator.push(MaterialPageRoute(builder: (_) => const ResultsScreen()));
+        final change = next.ratingChange;
+        if (change != null && change.rankedUp) navigator.push(RankUpScreen.route(change));
       }
     });
 
@@ -345,6 +350,11 @@ class _Student extends ConsumerWidget {
               theme: ref.watch(themeSpecProvider),
               size: size,
             ),
+          ),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: RankBadge(rank: ref.watch(profileProvider).rank, size: (size * 0.24).clamp(20.0, 36.0)),
           ),
           if (points > 0)
             Positioned(

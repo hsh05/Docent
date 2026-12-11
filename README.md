@@ -21,6 +21,7 @@ explaining them shows you exactly where the gaps are.
 </p>
 <p align="center">
   <img src="docs/screenshots/student.png" width="24%" alt="Your student: points, streak and the sprite shop">
+  <img src="docs/screenshots/rank-up.png" width="24%" alt="Rank-up celebration after reaching Gold">
   <img src="docs/screenshots/settings.png" width="24%" alt="Settings with five colour themes">
 </p>
 
@@ -74,7 +75,23 @@ Every answer earns points based on how strong it was:
 Spend points in the **Student** tab on outfits (beanie, headphones, graduation cap, lab coat,
 wizard hat, crown) and characters (robot, cat, ghost).
 
-### 8. Make it yours
+### 8. Climb the ranks
+Next to the student is a rank badge: Bronze, Silver, Gold, Platinum and Diamond, each with
+divisions III, II and I, and Master at the top. Your rank comes from a **rating** that moves after
+every finished study session (daily reviews don't count):
+
+* Each question scores its strength, 70% of it if you needed the follow-up, half if you got it
+  wrong, and nothing if you skipped.
+* The higher your rank, the better the session has to be to gain rating. An average below what
+  your rank expects loses rating.
+* One session moves you by at most +40 or -35, and short sessions count for less.
+
+Each division is 100 rating; Master starts at 1500. Ranking up gets its own celebration, and
+reaching Gold, Diamond and Master unlocks outfits you can't buy: Champion, Knight and Dragon.
+The **Student** tab shows your rank and how far you are from the next one. Ranks are personal;
+there's no public leaderboard.
+
+### 9. Make it yours
 Pick one of five dark themes (Purple, Ocean, Forest, Sunset, Rose) in **Settings**; the default
 student's hoodie changes colour to match. Sound effects can be turned off there too.
 
@@ -116,14 +133,15 @@ it, so the first launch of the day can take up to a minute while it wakes up.
   `tts-1` voice, `text-embedding-3-small` embeddings), all in `backend/ai.py`.
 * **Spaced repetition:** Leitner boxes in `backend/srs.py`.
 * **Points and shop:** `backend/gamification.py` (scoring rules and sprite prices).
+* **Ranked rating:** `backend/ranked.py` (rating rules, the rank ladder, rank-only sprites).
 * **Weakness insight:** K-Means (`scikit-learn`) over embeddings of still-weak questions; the
   result is cached until that set of questions changes.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/auth/register`, `POST /api/auth/login` | Accounts and JWTs |
-| `GET /api/users/me` | Validate the stored token; points, streak and sprites |
-| `GET /api/shop` | Sprite prices and what you own |
+| `GET /api/users/me` | Validate the stored token; points, streak, rating, rank and sprites |
+| `GET /api/shop` | Sprite prices, rank-only sprites and what you own |
 | `POST /api/shop/{id}/buy`, `POST /api/shop/{id}/equip` | Unlock or wear a sprite |
 | `POST /api/sessions/start` | Upload the spoken summary, get questions |
 | `POST /api/sessions/{id}/questions/{qid}/answer` | Upload an answer, get the grade, reply and voice |
@@ -184,7 +202,9 @@ flutter test tool/sprite_sheet_test.dart   # every pose, outfit and theme -> doc
 python tool/generate_sfx.py                # chiptune effects -> assets/sfx/*.wav
 ```
 To add an outfit, add a `SpriteSkin` to `lib/sprites/sprite_catalog.dart` and a price with the
-same id to `SHOP` in `backend/gamification.py`, then check it on the sprite sheet.
+same id to `SHOP` in `backend/gamification.py` (or a tier in `RANK_SPRITES` in
+`backend/ranked.py` for a rank reward), then check it on the sprite sheet. The sheet also shows
+every rank badge.
 
 ### CI/CD
 * **CI** (`.github/workflows/ci.yml`): backend tests, `flutter analyze` and `flutter test` on

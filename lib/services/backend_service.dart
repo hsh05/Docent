@@ -69,6 +69,9 @@ class AnswerResult {
   /// The player's points and streak after this answer (null if the server sent none).
   final PlayerProfile? profile;
 
+  /// Set on the answer that finishes a study session.
+  final RatingChange? ratingChange;
+
   const AnswerResult({
     required this.questionId,
     required this.verdict,
@@ -85,6 +88,7 @@ class AnswerResult {
     this.pointsEarned = 0,
     this.firstTry = false,
     this.profile,
+    this.ratingChange,
   });
 }
 
@@ -98,6 +102,7 @@ class SessionHistoryItem {
   final int answered;
   final int total;
   final int points;
+  final int? ratingDelta;
 
   const SessionHistoryItem({
     required this.sessionId,
@@ -109,6 +114,7 @@ class SessionHistoryItem {
     required this.answered,
     required this.total,
     this.points = 0,
+    this.ratingDelta,
   });
 
   factory SessionHistoryItem.fromJson(Map<String, dynamic> json) => SessionHistoryItem(
@@ -121,6 +127,7 @@ class SessionHistoryItem {
     answered: json['answered'] as int? ?? json['total'] as int,
     total: json['total'] as int,
     points: json['points'] as int? ?? 0,
+    ratingDelta: json['rating_delta'] as int?,
   );
 }
 
@@ -301,6 +308,9 @@ class BackendService {
       pointsEarned: json['points_earned'] as int? ?? 0,
       firstTry: json['first_try'] as bool? ?? false,
       profile: json.containsKey('points') ? PlayerProfile.fromJson(json) : null,
+      ratingChange: json['rating_change'] == null
+          ? null
+          : RatingChange.fromJson(json['rating_change'] as Map<String, dynamic>),
     );
   }
 

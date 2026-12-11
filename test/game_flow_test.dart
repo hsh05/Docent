@@ -1,4 +1,5 @@
 import 'package:docent/models/game_state.dart';
+import 'package:docent/models/player.dart';
 import 'package:docent/services/audio_player_service.dart';
 import 'package:docent/services/audio_recorder_service.dart';
 import 'package:docent/services/backend_service.dart';
@@ -24,8 +25,10 @@ class _SilentPlayer extends AudioPlayerService {
 }
 
 class _SilentSfx extends SfxService {
+  final played = <Sfx>[];
+
   @override
-  Future<void> play(Sfx sound) async {}
+  Future<void> play(Sfx sound) async => played.add(sound);
   @override
   void dispose() {}
 }
@@ -35,7 +38,21 @@ class _SilentRecorder extends AudioRecorderService {
   void dispose() {}
 }
 
+const _promotion = RatingChange(
+  before: 590,
+  after: 612,
+  delta: 22,
+  rankBefore: RankInfo(tier: 'silver', division: 1, name: 'Silver I', floor: 500, nextAt: 600),
+  rankAfter: RankInfo(tier: 'gold', division: 3, name: 'Gold III', floor: 600, nextAt: 700),
+  rankedUp: true,
+  unlockedSprites: ['laurel'],
+);
+
 class _FakeBackend extends BackendService {
+  final RatingChange? ratingChange;
+
+  _FakeBackend({this.ratingChange});
+
   @override
   Future<AnswerResult> skipQuestion(int sessionId, int questionId) async {
     final index = _questions.indexWhere((q) => q.id == questionId);
@@ -52,15 +69,16 @@ class _FakeBackend extends BackendService {
       nextQuestion: next,
       sessionComplete: next == null,
       audioPath: null,
+      ratingChange: next == null ? ratingChange : null,
     );
   }
 }
 
-ProviderContainer _container() {
+ProviderContainer _container({RatingChange? ratingChange, _SilentSfx? sfx}) {
   final container = ProviderContainer(
     overrides: [
-      sfxServiceProvider.overrideWith((ref) => _SilentSfx()),
-      backendServiceProvider.overrideWithValue(_FakeBackend()),
+      sfxServiceProvider.overrideWith((ref) => sfx ?? _SilentSfx()),
+      backendServiceProvider.overrideWithValue(_FakeBackend(ratingChange: ratingChange)),
       audioPlayerServiceProvider.overrideWithValue(_SilentPlayer()),
       audioServiceProvider.overrideWithValue(_SilentRecorder()),
     ],
@@ -119,6 +137,51 @@ void main() {
     final state = container.read(gameStateProvider);
     expect(state.reaction, isNull);
     expect(state.pose, StudentPose.lost);
+  });
+
+  test('a promotion at the end of a session is kept for the results and plays the rank-up sound', () async {
+    final sfx = _SilentSfx();
+    final container = _container(ratingChange: _promotion, sfx: sfx);
+    final notifier = container.read(gameStateProvider.notifier);
+    notifier.startReviewSession(const SessionData(sessionId: 1, questions: _questions, maxAttempts: 2, summary: ''));
+
+    await notifier.skipQuestion();
+    expect(container.read(gameStateProvider).ratingChange, isNull);
+    await notifier.skipQuestion();
+
+    final state = container.read(gameStateProvider);
+    expect(state.status, GameStatus.gameOver);
+    expect(state.ratingChange?.rankAfter.name, 'Gold III');
+    expect(sfx.played.last, Sfx.rankup);
+
+    notifier.startReviewSession(const SessionData(sessionId: 2, questions: _questions, maxAttempts: 2, summary: ''));
+    expect(container.read(gameStateProvider).ratingChange, isNull);
+  });
+
+  test('rank info parses from the server and reports progress', () {
+    final profile = PlayerProfile.fromJson({
+      'points': 5,
+      'rating': 650,
+      'peak_rating': 700,
+      'rank': {'tier': 'gold', 'division': 3, 'name': 'Gold III', 'floor': 600, 'next_at': 700},
+    });
+    expect(profile.rank.name, 'Gold III');
+    expect(profile.rank.progress(profile.rating), 0.5);
+    expect(PlayerProfile.fromJson({}).rank.name, 'Bronze III');
+
+    const master = RankInfo(tier: 'master', division: 0, name: 'Master', floor: 1500);
+    expect(master.progress(2000), 1);
+
+    final change = RatingChange.fromJson({
+      'before': 210,
+      'after': 190,
+      'delta': -20,
+      'rank_before': {'tier': 'bronze', 'division': 1, 'name': 'Bronze I', 'floor': 200, 'next_at': 300},
+      'rank_after': {'tier': 'bronze', 'division': 2, 'name': 'Bronze II', 'floor': 100, 'next_at': 200},
+      'ranked_up': false,
+      'unlocked_sprites': [],
+    });
+    expect(change.rankedDown, isTrue);
   });
 
   test('pose follows the game status', () {

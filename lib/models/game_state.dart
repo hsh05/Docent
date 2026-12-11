@@ -1,4 +1,5 @@
 import '../sprites/student_art.dart';
+import 'player.dart';
 
 enum GameStatus {
   /// Waiting for the user to record their topic summary ("brain dump").
@@ -76,6 +77,9 @@ class GameState {
   /// True while the student's spoken reply plays.
   final bool speaking;
 
+  /// How the finished study session moved the ranked rating.
+  final RatingChange? ratingChange;
+
   const GameState({
     required this.status,
     required this.sessionId,
@@ -92,6 +96,7 @@ class GameState {
     this.reaction,
     this.lastPoints = 0,
     this.speaking = false,
+    this.ratingChange,
   });
 
   factory GameState.initial() => const GameState(
@@ -156,6 +161,7 @@ class GameState {
     bool clearReaction = false,
     int? lastPoints,
     bool? speaking,
+    RatingChange? ratingChange,
   }) {
     return GameState(
       status: status ?? this.status,
@@ -173,6 +179,7 @@ class GameState {
       reaction: clearReaction ? null : (reaction ?? this.reaction),
       lastPoints: lastPoints ?? this.lastPoints,
       speaking: speaking ?? this.speaking,
+      ratingChange: ratingChange ?? this.ratingChange,
     );
   }
 }

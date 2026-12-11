@@ -219,11 +219,13 @@ class GameStateNotifier extends Notifier<GameState> {
       attemptsUsed: 0,
       aiMessage: result.reply,
       userTranscript: result.transcript,
+      ratingChange: result.ratingChange,
     );
 
     final sfx = ref.read(sfxServiceProvider);
     if (over) {
-      sfx.play(state.currentPercentage >= GameState.passMark ? Sfx.won : Sfx.lost);
+      final rankedUp = result.ratingChange?.rankedUp ?? false;
+      sfx.play(rankedUp ? Sfx.rankup : (state.currentPercentage >= GameState.passMark ? Sfx.won : Sfx.lost));
       _reactionTimer?.cancel();
       state = state.copyWith(clearReaction: true, lastPoints: result.pointsEarned);
     } else {

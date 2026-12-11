@@ -4,7 +4,9 @@
 // Run from the project root:  flutter test tool/sprite_sheet_test.dart
 //
 // The art itself is data in lib/sprites/; edit it there and re-run this.
+import 'package:docent/models/player.dart';
 import 'package:docent/sprites/pixel_sprite.dart';
+import 'package:docent/sprites/rank_badge.dart';
 import 'package:docent/sprites/sprite_catalog.dart';
 import 'package:docent/sprites/student_art.dart';
 import 'package:docent/theme/app_themes.dart';
@@ -39,6 +41,23 @@ Widget _heading(String text) => Padding(
     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.white),
   ),
 );
+
+/// Mirrors rank() in backend/ranked.py, for drawing the ladder.
+RankInfo _rankAt(int rating) {
+  const tiers = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
+  const roman = {3: 'III', 2: 'II', 1: 'I'};
+  if (rating >= 1500) return const RankInfo(tier: 'master', division: 0, name: 'Master', floor: 1500);
+  final step = rating ~/ 100;
+  final tier = tiers[step ~/ 3];
+  final division = 3 - step % 3;
+  return RankInfo(
+    tier: tier,
+    division: division,
+    name: '${tier[0].toUpperCase()}${tier.substring(1)} ${roman[division]}',
+    floor: step * 100,
+    nextAt: (step + 1) * 100,
+  );
+}
 
 Widget _sheet() {
   final student = skinById('student').look(_theme);
@@ -100,6 +119,15 @@ Widget _sheet() {
                 ),
             ],
           ),
+          _heading('Rank badges'),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final rating in [for (var r = 0; r < 1500; r += 100) r, 1500])
+                _cell(Center(child: RankBadge(rank: _rankAt(rating), size: 72)), _rankAt(rating).name),
+            ],
+          ),
         ],
       ),
     ),
@@ -111,7 +139,7 @@ void main() {
 
   testWidgets('sprite sheet', (tester) async {
     tester.view
-      ..physicalSize = const Size(780, 2300)
+      ..physicalSize = const Size(780, 2700)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
