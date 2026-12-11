@@ -82,7 +82,7 @@ student's hoodie changes colour to match. Sound effects can be turned off there 
 
 Get the latest version from the [Releases page](https://github.com/hsh05/Docent/releases/latest):
 
-* **Android:** download `app-release.apk` and open it on your phone (you may need to allow
+* **Android:** download `Docent.apk` and open it on your phone (you may need to allow
   installing apps from your browser or file manager).
 * **Windows:** download `Docent-Windows.zip`, extract it, and run `docent.exe`.
 
