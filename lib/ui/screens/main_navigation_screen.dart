@@ -28,7 +28,7 @@ class MainNavigationScreen extends ConsumerWidget {
         decoration: BoxDecoration(
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.2),
+              color: Colors.black.withValues(alpha: 0.2),
               blurRadius: 10,
               offset: const Offset(0, -2),
             ),
@@ -42,7 +42,7 @@ class MainNavigationScreen extends ConsumerWidget {
           },
           backgroundColor: Theme.of(context).colorScheme.surface,
           elevation: 0,
-          indicatorColor: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+          indicatorColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.2),
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.mic_none),

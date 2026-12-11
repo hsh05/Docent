@@ -6,7 +6,7 @@ class AudioVisualizer extends StatefulWidget {
   final bool isListening;
 
   const AudioVisualizer({
-    Key? key,
+    super.key,
     required this.currentDecibels,
     required this.isListening,
   });

@@ -1,28 +1,23 @@
-import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 
 class AudioPlayerService {
-  final AudioPlayer _audioPlayer = AudioPlayer();
+  late final AudioPlayer _audioPlayer = AudioPlayer();
 
-  Future<void> playAudio(String filePath) async {
+  Future<void> playFile(String filePath) async {
     try {
+      await _audioPlayer.stop();
       await _audioPlayer.play(DeviceFileSource(filePath));
     } catch (e) {
-      print("Error playing audio: $e");
+      debugPrint('Error playing audio: $e');
     }
   }
 
   Future<void> stopAudio() async {
-    await _audioPlayer.stop();
-  }
-
-  Future<void> playStreamBytes(Uint8List bytes) async {
     try {
-      await stopAudio();
-
-      await _audioPlayer.play(BytesSource(bytes));
+      await _audioPlayer.stop();
     } catch (e) {
-      print("Error playing stream bytes: $e");
+      debugPrint('Error stopping audio: $e');
     }
   }
 

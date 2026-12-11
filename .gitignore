@@ -33,3 +33,16 @@ build/
 # Android/iOS specific local properties
 android/**/local.properties
 ios/.generated/
+
+# ==========================================
+# Generated / per-machine files
+# ==========================================
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/shelf/
+backend/.pytest_cache/
+backend/tests/__pycache__/
+backend/alembic/__pycache__/
+backend/alembic/versions/__pycache__/

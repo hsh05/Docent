@@ -1,225 +1,294 @@
-import 'package:docent/ui/screens/auth_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../state/game_state_notifier.dart';
+
 import '../../models/game_state.dart';
+import '../../state/game_state_notifier.dart';
 import '../widgets/audio_visualizer.dart';
+import 'auth_screen.dart';
 import 'results_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
+  Future<void> _logout(BuildContext context, WidgetRef ref) async {
+    await ref.read(backendServiceProvider).logout();
+    resetUserState(ref);
+    if (context.mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const AuthScreen()),
+        (_) => false,
+      );
+    }
+  }
+
+  Future<void> _confirmEndSession(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('End this session?'),
+        content: const Text('Questions you already answered are saved. The rest stay unanswered.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep going')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('End session')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      ref.read(gameStateProvider.notifier).resetGame();
+      ref.invalidate(historyProvider);
+    }
+  }
+
   @override
-
-
-
-
-
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen<GameState>(gameStateProvider, (previous, next) {
       if (next.status == GameStatus.gameOver && previous?.status != GameStatus.gameOver) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const ResultsScreen()),
-        );
+        ref.invalidate(historyProvider);
+        ref.invalidate(weaknessProvider);
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResultsScreen()));
       }
     });
 
     final gameState = ref.watch(gameStateProvider);
-    final isListening = gameState.status == GameStatus.listening;
+    final notifier = ref.read(gameStateProvider.notifier);
+    final colors = Theme.of(context).colorScheme;
+
+    final isRecording = gameState.status == GameStatus.recording;
     final isProcessing = gameState.status == GameStatus.processing;
-    final isSetup = gameState.status == GameStatus.setup || gameState.questionsList.isEmpty;
     final isGameOver = gameState.status == GameStatus.gameOver;
-    final isReconnecting = gameState.status == GameStatus.reconnecting;
+    final inSession = gameState.hasSession && !isGameOver;
+    final question = gameState.currentQuestion;
+
+    final buttonColor = isGameOver
+        ? Colors.blueAccent
+        : isRecording
+            ? Colors.redAccent
+            : colors.primary;
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Sign out',
           icon: const Icon(Icons.logout, color: Colors.white54),
-          onPressed: () async {
-            await ref.read(backendServiceProvider).logout();
-            ref.read(gameStateProvider.notifier).resetGame();
-            if (context.mounted) {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (context) => const AuthScreen()),
-              );
-            }
-          },
+          onPressed: () => _logout(context, ref),
         ),
+        actions: [
+          if (inSession)
+            IconButton(
+              tooltip: 'End session',
+              icon: const Icon(Icons.close, color: Colors.white54),
+              onPressed: isProcessing ? null : () => _confirmEndSession(context, ref),
+            ),
+        ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Header Tracker
-              if (!isSetup)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildStatChip(context, Icons.analytics, "Score: ${gameState.currentPercentage.toStringAsFixed(0)}%"),
-                    _buildStatChip(context, Icons.quiz, "Q: ${gameState.currentQuestionIndex + 1}/${gameState.questionsList.length}"),
-                  ],
-                )
-              else
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildStatChip(context, Icons.upload_file, "Brain Dump Mode"),
-                  ],
-                ),
-
-              // AI Student Conversation Box
-              Expanded(
-                child: Container(
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: Text(
-                    gameState.aiMessage,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ),
-
-              // Strikes Indicator for Current Question (Only during gameplay)
-              if (!isSetup && !isGameOver)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(3, (index) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                        child: Icon(
-                          Icons.close,
-                          color: index < gameState.currentQuestionStrikes 
-                              ? Colors.redAccent 
-                              : Colors.white24,
-                          size: 24,
-                        ),
-                      );
-                    }),
-                  ),
-                ),
-
-              // Audio Waveform Visualizer Section
-              AudioVisualizer(
-                currentDecibels: gameState.currentDecibels,
-                isListening: isListening,
-              ),
-
-              const SizedBox(height: 32),
-
-              // Live User Captions
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 300),
-                opacity: gameState.userTranscript.isNotEmpty ? 1.0 : 0.0,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                  child: Text(
-                    '"${gameState.userTranscript}"',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontStyle: FontStyle.italic,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // Interaction Button
-              Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
                 children: [
-                  GestureDetector(
-                    // Lock the button if processing or reconnecting
-                    onTap: (isProcessing || isReconnecting)
-                        ? null
-                        : isGameOver
-                            ? () => ref.read(gameStateProvider.notifier).resetGame()
-                            : () => ref.read(gameStateProvider.notifier).toggleRecording(),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: isReconnecting 
-                            ? Colors.orangeAccent // Warning color for dropped connection
-                            : isGameOver
-                                ? Colors.blueAccent
-                                : isListening
-                                    ? Colors.redAccent
-                                    : Theme.of(context).colorScheme.primary,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: (isReconnecting 
-                                ? Colors.orangeAccent
-                                : isGameOver 
-                                    ? Colors.blueAccent 
-                                    : isListening 
-                                        ? Colors.redAccent 
-                                        : Theme.of(context).colorScheme.primary)
-                                .withOpacity(0.4),
-                            blurRadius: 20,
-                            spreadRadius: 2,
-                          )
-                        ],
+                  // Header
+                  if (inSession) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _StatChip(
+                          icon: gameState.isReview ? Icons.psychology : Icons.analytics,
+                          label: gameState.isReview
+                              ? 'Review'
+                              : 'Score: ${gameState.currentPercentage.toStringAsFixed(0)}%',
+                        ),
+                        _StatChip(
+                          icon: Icons.quiz,
+                          label: 'Q ${gameState.currentIndex + 1}/${gameState.questions.length}',
+                        ),
+                      ],
+                    ),
+                    if (question != null) ...[
+                      const SizedBox(height: 16),
+                      _QuestionCard(
+                        question: question.text,
+                        attemptsUsed: gameState.attemptsUsed,
+                        maxAttempts: gameState.maxAttempts,
                       ),
-                      child: isReconnecting
-                          ? const Icon(Icons.wifi_off, size: 32, color: Colors.white)
-                          : isProcessing
-                              ? const SizedBox(
-                                  width: 32,
-                                  height: 32,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                                )
-                              : Icon(
-                                  isGameOver 
-                                      ? Icons.refresh 
-                                      : isListening 
-                                          ? Icons.stop 
-                                          : Icons.mic,
-                                  size: 32,
-                                  color: Colors.white,
+                    ],
+                  ] else
+                    const _StatChip(icon: Icons.upload_file, label: 'Brain Dump Mode'),
+
+                  // AI student's line
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+                        child: Text(
+                          gameState.aiMessage,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.w500, height: 1.4),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  if (gameState.error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        gameState.error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.redAccent),
+                      ),
+                    ),
+
+                  AudioVisualizer(currentDecibels: gameState.currentDecibels, isListening: isRecording),
+                  const SizedBox(height: 16),
+
+                  // What the user said last
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: gameState.userTranscript.isNotEmpty ? 1.0 : 0.0,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32.0),
+                      child: Text(
+                        '"${gameState.userTranscript}"',
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70, fontStyle: FontStyle.italic, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Mic button
+                  Semantics(
+                    button: true,
+                    label: isRecording ? 'Stop and submit' : 'Start recording',
+                    child: GestureDetector(
+                      onTap: isProcessing
+                          ? null
+                          : isGameOver
+                              ? notifier.resetGame
+                              : notifier.toggleRecording,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: buttonColor,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: buttonColor.withValues(alpha: 0.4),
+                              blurRadius: 20,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: isProcessing
+                            ? const SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                              )
+                            : Icon(
+                                isGameOver
+                                    ? Icons.refresh
+                                    : isRecording
+                                        ? Icons.stop
+                                        : Icons.mic,
+                                size: 32,
+                                color: Colors.white,
                               ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    isReconnecting
-                        ? "Reconnecting to server..." // New UI Text
-                        : isGameOver
-                            ? "Tap to start a new session"
-                            : isListening
-                                ? "Tap to submit"
-                                : isProcessing
-                                    ? "Processing audio..."
-                                    : isSetup 
-                                        ? "Tap to explain your topic" 
-                                        : "Tap to unmute and explain",
+                    isGameOver
+                        ? 'Tap to start a new session'
+                        : isRecording
+                            ? 'Tap to submit'
+                            : isProcessing
+                                ? (inSession ? 'Grading your answer...' : 'Preparing questions...')
+                                : inSession
+                                    ? 'Tap to explain your answer'
+                                    : 'Tap to explain your topic',
                     style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  SizedBox(
+                    height: 48,
+                    child: gameState.status == GameStatus.awaitingAnswer
+                        ? TextButton(
+                            onPressed: notifier.skipQuestion,
+                            child: const Text("I don't know - skip", style: TextStyle(color: Colors.white38)),
+                          )
+                        : null,
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildStatChip(BuildContext context, IconData icon, String label) {
+class _QuestionCard extends StatelessWidget {
+  final String question;
+  final int attemptsUsed;
+  final int maxAttempts;
+
+  const _QuestionCard({required this.question, required this.attemptsUsed, required this.maxAttempts});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF26213F)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('QUESTION', style: TextStyle(fontSize: 11, letterSpacing: 1.2, color: Colors.white38)),
+              const Spacer(),
+              Text(
+                attemptsUsed == 0 ? 'First try' : 'Try ${attemptsUsed + 1} of $maxAttempts',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: attemptsUsed == 0 ? Colors.white38 : Colors.orangeAccent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(question, style: const TextStyle(fontSize: 15, height: 1.4, color: Colors.white)),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _StatChip({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
@@ -228,6 +297,7 @@ class HomeScreen extends ConsumerWidget {
         border: Border.all(color: const Color(0xFF26213F)),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),

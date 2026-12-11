@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'ui/screens/main_navigation_screen.dart'; 
-import 'ui/screens/auth_screen.dart';
-import 'state/game_state_notifier.dart';
 
-void main() async {
-  runApp(
-    const ProviderScope(
-      child: DocentApp(),
-    ),
-  );
+import 'services/backend_service.dart';
+import 'state/game_state_notifier.dart';
+import 'ui/screens/auth_screen.dart';
+import 'ui/screens/main_navigation_screen.dart';
+
+void main() {
+  runApp(const ProviderScope(child: DocentApp()));
 }
 
 class DocentApp extends StatelessWidget {
@@ -48,7 +45,8 @@ class AuthWrapper extends ConsumerStatefulWidget {
 class _AuthWrapperState extends ConsumerState<AuthWrapper> {
   bool _isLoading = true;
   bool _isAuthenticated = false;
-  String _loadingMessage = "Initializing Docent...";
+  String? _error;
+  String _loadingMessage = 'Initializing Docent...';
 
   @override
   void initState() {
@@ -57,60 +55,69 @@ class _AuthWrapperState extends ConsumerState<AuthWrapper> {
   }
 
   Future<void> _checkAuth() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _loadingMessage = 'Waking up the server...';
+    });
+
     final backend = ref.read(backendServiceProvider);
     await backend.loadToken();
 
-    const storage = FlutterSecureStorage();
-    final token = await storage.read(key: 'auth_token');
-
-    if (mounted) {
-      setState(() {
-        _loadingMessage = "Waking up cloud server...";
-      });
+    final wakeError = await backend.wakeUpServer();
+    if (!mounted) return;
+    if (wakeError != null) {
+      setState(() => _error = wakeError);
+      return;
     }
 
-    String? wakeError = await backend.wakeUpServer();
-
-    if (mounted) {
-      if (wakeError != null) {
-        setState(() {
-          _loadingMessage = "Offline: $wakeError";
-        });
-      } else {
-        setState(() {
-          _isAuthenticated = token != null;
-          _isLoading = false;
-        });
-      }
+    try {
+      final valid = await backend.validateToken();
+      if (!mounted) return;
+      setState(() {
+        _isAuthenticated = valid;
+        _isLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     }
   }
-  
+
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF0F0C18),
-        body: Center(
+    if (!_isLoading) {
+      return _isAuthenticated ? const MainNavigationScreen() : const AuthScreen();
+    }
+
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const CircularProgressIndicator(color: Color(0xFF7C4DFF)),
+              if (_error == null)
+                const CircularProgressIndicator(color: Color(0xFF7C4DFF))
+              else
+                const Icon(Icons.cloud_off, size: 48, color: Colors.white54),
               const SizedBox(height: 24),
               Text(
-                _loadingMessage,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.5,
-                ),
+                _error == null ? _loadingMessage : 'Offline: $_error',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.w500),
               ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _checkAuth,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
             ],
           ),
         ),
-      );
-    }
-
-    return _isAuthenticated ? const MainNavigationScreen() : const AuthScreen();
+      ),
+    );
   }
 }

@@ -1,258 +1,329 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
-class SessionSetupResponse {
-  final int sessionId;
-  final List<String> questions;
+import '../models/game_state.dart';
 
-  SessionSetupResponse({required this.sessionId, required this.questions});
+/// Override at build time, e.g. for a local backend:
+/// flutter run --dart-define=DOCENT_API_URL=http://10.0.2.2:8000
+const String _apiRoot = String.fromEnvironment(
+  'DOCENT_API_URL',
+  defaultValue: 'https://docent-um0q.onrender.com',
+);
+
+/// A request failed with a message that is safe to show to the user.
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const ApiException(this.message, [this.statusCode]);
+
+  bool get isUnauthorized => statusCode == 401;
+
+  @override
+  String toString() => message;
 }
 
-class StudentEvaluation {
-  final String dialogue;
-  final bool isAccurate;
-  final String audioPath;
+class SessionData {
+  final int sessionId;
+  final List<SessionQuestion> questions;
+  final int maxAttempts;
+  final String summary;
 
-  StudentEvaluation({required this.dialogue, required this.isAccurate, required this.audioPath});
+  const SessionData({
+    required this.sessionId,
+    required this.questions,
+    required this.maxAttempts,
+    required this.summary,
+  });
+
+  factory SessionData.fromJson(Map<String, dynamic> json) => SessionData(
+        sessionId: json['session_id'] as int,
+        questions: (json['questions'] as List)
+            .map((q) => SessionQuestion.fromJson(q as Map<String, dynamic>))
+            .toList(),
+        maxAttempts: json['max_attempts'] as int? ?? 2,
+        summary: json['transcript_summary'] as String? ?? '',
+      );
+}
+
+class AnswerResult {
+  final int questionId;
+  final String verdict;
+  final bool passed;
+  final bool isFinal;
+  final int attempts;
+  final String reply;
+  final String transcript;
+  final String feedback;
+  final SessionQuestion? nextQuestion;
+  final bool sessionComplete;
+  final String? audioPath;
+
+  const AnswerResult({
+    required this.questionId,
+    required this.verdict,
+    required this.passed,
+    required this.isFinal,
+    required this.attempts,
+    required this.reply,
+    required this.transcript,
+    required this.feedback,
+    required this.nextQuestion,
+    required this.sessionComplete,
+    required this.audioPath,
+  });
 }
 
 class SessionHistoryItem {
   final int sessionId;
+  final bool isReview;
   final String date;
   final String topicPreview;
   final double score;
   final int passed;
+  final int answered;
   final int total;
 
-  SessionHistoryItem({
+  const SessionHistoryItem({
     required this.sessionId,
+    required this.isReview,
     required this.date,
     required this.topicPreview,
     required this.score,
     required this.passed,
+    required this.answered,
     required this.total,
   });
 
-  factory SessionHistoryItem.fromJson(Map<String, dynamic> json) {
-    return SessionHistoryItem(
-      sessionId: json['session_id'],
-      date: json['date'],
-      topicPreview: json['topic_preview'],
-      score: (json['score'] as num).toDouble(),
-      passed: json['passed'],
-      total: json['total'],
-    );
-  }
+  factory SessionHistoryItem.fromJson(Map<String, dynamic> json) => SessionHistoryItem(
+        sessionId: json['session_id'] as int,
+        isReview: json['kind'] == 'review',
+        date: json['date'] as String? ?? '',
+        topicPreview: json['topic_preview'] as String? ?? '',
+        score: (json['score'] as num).toDouble(),
+        passed: json['passed'] as int,
+        answered: json['answered'] as int? ?? json['total'] as int,
+        total: json['total'] as int,
+      );
+}
+
+class HistoryData {
+  final List<SessionHistoryItem> sessions;
+  final int dueReviews;
+
+  const HistoryData({required this.sessions, required this.dueReviews});
 }
 
 class BackendService {
-  final String _baseUrl = 'https://docent-um0q.onrender.com/api';
-  final String _wsBaseUrl = 'wss://docent-um0q.onrender.com/api';
+  static const _tokenKey = 'auth_token';
+  static const _timeout = Duration(seconds: 90);
+
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _token;
 
+  Uri _uri(String path) => Uri.parse('$_apiRoot/api$path');
+
+  Map<String, String> get _authHeaders => {'Authorization': 'Bearer $_token'};
+
+  bool get hasToken => _token != null;
+
+  // ---------------------------------------------------------------------------
+  // Plumbing
+  // ---------------------------------------------------------------------------
+
+  Map<String, dynamic> _decode(http.Response response) {
+    Map<String, dynamic>? body;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    } on FormatException {
+      body = null;
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body ?? {};
+    }
+    final detail = body?['detail'];
+    final message = detail is String
+        ? detail
+        : response.statusCode == 401
+            ? 'Your session expired. Please sign in again.'
+            : 'Server error (${response.statusCode}). Please try again.';
+    throw ApiException(message, response.statusCode);
+  }
+
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
+    try {
+      final response = await request().timeout(_timeout);
+      return _decode(response);
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiException('The server took too long to respond.');
+    } on SocketException {
+      throw const ApiException('No connection to the server. Check your internet.');
+    } on http.ClientException catch (e) {
+      throw ApiException('Connection problem: ${e.message}');
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendMultipart(http.MultipartRequest request) =>
+      _send(() async => http.Response.fromStream(await request.send()));
+
+  void _requireToken() {
+    if (_token == null) throw const ApiException('Please sign in first.', 401);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auth
+  // ---------------------------------------------------------------------------
+
   Future<void> loadToken() async {
-    _token = await _storage.read(key: 'auth_token');
+    _token = await _storage.read(key: _tokenKey);
   }
 
   Future<void> logout() async {
     _token = null;
-    await _storage.delete(key: 'auth_token');
+    await _storage.delete(key: _tokenKey);
   }
 
-  Future<String?> register(String username, String password) async {
+  Future<void> register(String username, String password) async {
+    await _send(() => http.post(
+          _uri('/auth/register'),
+          body: {'username': username, 'password': password},
+        ));
+  }
+
+  Future<void> login(String username, String password) async {
+    final json = await _send(() => http.post(
+          _uri('/auth/login'),
+          body: {'username': username, 'password': password},
+        ));
+    _token = json['access_token'] as String;
+    await _storage.write(key: _tokenKey, value: _token);
+  }
+
+  /// True if the stored token is still accepted by the server.
+  Future<bool> validateToken() async {
+    if (_token == null) return false;
     try {
-      var response = await http.post(
-        Uri.parse('$_baseUrl/auth/register'),
-        body: {'username': username, 'password': password},
-      );
-      
-      if (response.statusCode == 201) {
-        return null;
-      } else {
-        return "Error ${response.statusCode} : ${response.body}";
+      await _send(() => http.get(_uri('/users/me'), headers: _authHeaders));
+      return true;
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) {
+        await logout();
+        return false;
       }
-    } catch (e) {
-      return "Connection Error: $e";
+      rethrow;
     }
   }
 
-  Future<bool> login(String username, String password) async {
-    try {
-      var response = await http.post(
-        Uri.parse('$_baseUrl/auth/login'),
-        body: {'username': username, 'password': password},
-      );
-
-      if (response.statusCode == 200) {
-        var jsonResponse = json.decode(response.body);
-        _token = jsonResponse['access_token'];
-        await _storage.write(key: 'auth_token', value: _token);
-        return true;
-      }
-      return false;
-    } catch (e) {
-      print("Login Error: $e");
-      return false;
-    }
-  }
-
-  Future<SessionSetupResponse?> startSession(String audioFilePath) async {
-    if (_token == null) return null;
-
-    try {
-      var request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/sessions/start'));
-      request.headers['Authorization'] = 'Bearer $_token';
-      request.files.add(await http.MultipartFile.fromPath('audio_file', audioFilePath));
-
-      var response = await request.send();
-      var responseData = await response.stream.bytesToString();
-
-      if (response.statusCode == 200) {
-        var jsonResponse = json.decode(responseData);
-        List<dynamic> dynamicList = jsonResponse['questions'] ?? [];
-        
-        return SessionSetupResponse(
-          sessionId: jsonResponse['session_id'],
-          questions: dynamicList.map((e) => e.toString()).toList(),
-        );
-      } else {
-        print("Backend Setup Error: $responseData");
-        return null;
-      }
-    } catch (e) {
-      print("Connection Error: $e");
-      return null;
-    }
-  }
-
-  Future<StudentEvaluation?> evaluateAnswer(int sessionId, String currentQuestion, String audioFilePath) async {
-    if (_token == null) return null;
-    
-    try {
-      var request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/sessions/evaluate'));
-      request.headers['Authorization'] = 'Bearer $_token';
-      request.fields['session_id'] = sessionId.toString();
-      request.fields['current_question'] = currentQuestion;
-      request.files.add(await http.MultipartFile.fromPath('audio_file', audioFilePath));
-
-      var response = await request.send();
-      var responseData = await response.stream.bytesToString();
-
-      if (response.statusCode == 200) {
-        var jsonResponse = json.decode(responseData);
-        String base64Audio = jsonResponse['audio_base64'];
-        var audioBytes = base64Decode(base64Audio);
-
-        final tempDir = await getTemporaryDirectory();
-        final file = File('${tempDir.path}/ai_response_${DateTime.now().millisecondsSinceEpoch}.mp3');
-        await file.writeAsBytes(audioBytes);
-
-        return StudentEvaluation(
-          dialogue: jsonResponse['dialogue'] ?? "I'm a bit lost.",
-          isAccurate: jsonResponse['is_accurate'] ?? false,
-          audioPath: file.path,
-        );
-      } else {
-        print("Backend Evaluation Error: $responseData");
-        return null;
-      }
-    } catch (e) {
-      print("Connection Error: $e");
-      return null;
-    }
-  }
-
-  Future<List<SessionHistoryItem>> getUserHistory(int userId) async {
-    if (_token == null) return [];
-    
-    try {
-      var response = await http.get(
-        Uri.parse('$_baseUrl/users/history'),
-        headers: {'Authorization': 'Bearer $_token'},
-      );
-
-      if (response.statusCode == 200) {
-        var jsonResponse = json.decode(response.body);
-        List<dynamic> historyList = jsonResponse['history'] ?? [];
-        return historyList.map((item) => SessionHistoryItem.fromJson(item)).toList();
-      } else {
-        print("Failed to fetch history: ${response.body}");
-        return [];
-      }
-    } catch (e) {
-      print("Connection Error: $e");
-      return [];
-    }
-  }
-
-  Future<Map<String, dynamic>> fetchDailyReview() async {
-    if (_token == null) throw Exception('No authentication token found');
-
-    final response = await http.get(
-      Uri.parse('$_baseUrl/sessions/daily-review'),
-      headers: {'Authorization': 'Bearer $_token'},
-    );
-
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception('Failed to fetch daily review');
-    }
-  }
-
-  Future<String> fetchWeaknessInsight() async {
-    if (_token == null) return "Keep studying to unlock insights.";
-
-    try {
-      var response = await http.get(
-        Uri.parse('$_baseUrl/users/weakness-insight'),
-        headers: {'Authorization': 'Bearer $_token'},
-      );
-
-      if (response.statusCode == 200) {
-        var jsonResponse = json.decode(response.body);
-        return jsonResponse['insight'] ?? "Keep studying to unlock insights.";
-      }
-      return "Data processing error.";
-    } catch (e) {
-      return "Connection error.";
-    }
-  }
-
+  /// Render's free tier sleeps; poll the health check until it answers.
+  /// Returns null on success, or an error message.
   Future<String?> wakeUpServer() async {
-    String lastError = "Unknown network error";
-
+    String lastError = 'Unknown network error';
     for (int i = 0; i < 3; i++) {
       try {
-        var response = await http
-            .get(Uri.parse('$_baseUrl/health'))
-            .timeout(const Duration(seconds: 60));
-
-        if (response.statusCode != 502 && response.statusCode != 503) {
-          return null;
-        } else {
-          lastError = "Server Error: ${response.statusCode}";
-        }
+        final response =
+            await http.get(_uri('/health')).timeout(const Duration(seconds: 60));
+        if (response.statusCode != 502 && response.statusCode != 503) return null;
+        lastError = 'Server error: ${response.statusCode}';
       } catch (e) {
-        lastError = "Network Crash: $e";
+        lastError = 'Could not reach the server.';
+        debugPrint('wakeUpServer: $e');
       }
-
       await Future.delayed(const Duration(seconds: 2));
     }
-
     return lastError;
   }
 
-  WebSocketChannel connectToSessionStream(int sessionId) {
-    final wsUrl = Uri.parse('$_wsBaseUrl/sessions/$sessionId/stream');
+  // ---------------------------------------------------------------------------
+  // Sessions
+  // ---------------------------------------------------------------------------
 
-    return WebSocketChannel.connect(
-      wsUrl,
+  Future<SessionData> startSession(String audioFilePath) async {
+    _requireToken();
+    final request = http.MultipartRequest('POST', _uri('/sessions/start'))
+      ..headers.addAll(_authHeaders)
+      ..files.add(await http.MultipartFile.fromPath('audio_file', audioFilePath));
+    return SessionData.fromJson(await _sendMultipart(request));
+  }
+
+  Future<AnswerResult> answerQuestion(int sessionId, int questionId, String audioFilePath) async {
+    _requireToken();
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/sessions/$sessionId/questions/$questionId/answer'),
+    )
+      ..headers.addAll(_authHeaders)
+      ..files.add(await http.MultipartFile.fromPath('audio_file', audioFilePath));
+    return _parseAnswer(await _sendMultipart(request));
+  }
+
+  Future<AnswerResult> skipQuestion(int sessionId, int questionId) async {
+    _requireToken();
+    final json = await _send(() => http.post(
+          _uri('/sessions/$sessionId/questions/$questionId/skip'),
+          headers: _authHeaders,
+        ));
+    return _parseAnswer(json);
+  }
+
+  Future<AnswerResult> _parseAnswer(Map<String, dynamic> json) async {
+    String? audioPath;
+    final audio = json['audio_base64'] as String?;
+    if (audio != null && audio.isNotEmpty) {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/docent_reply_${DateTime.now().millisecondsSinceEpoch}.mp3');
+      await file.writeAsBytes(base64Decode(audio));
+      audioPath = file.path;
+    }
+    final next = json['next_question'];
+    return AnswerResult(
+      questionId: json['question_id'] as int,
+      verdict: json['verdict'] as String,
+      passed: json['passed'] as bool,
+      isFinal: json['final'] as bool,
+      attempts: json['attempts'] as int,
+      reply: json['reply'] as String? ?? '',
+      transcript: json['transcript'] as String? ?? '',
+      feedback: json['feedback'] as String? ?? '',
+      nextQuestion: next == null ? null : SessionQuestion.fromJson(next as Map<String, dynamic>),
+      sessionComplete: json['session_complete'] as bool? ?? false,
+      audioPath: audioPath,
     );
+  }
+
+  /// Returns null when nothing is due.
+  Future<SessionData?> startDailyReview() async {
+    _requireToken();
+    final json = await _send(() => http.post(_uri('/sessions/daily-review'), headers: _authHeaders));
+    if (json['session_id'] == null) return null;
+    return SessionData.fromJson(json);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Progress
+  // ---------------------------------------------------------------------------
+
+  Future<HistoryData> getHistory() async {
+    _requireToken();
+    final json = await _send(() => http.get(_uri('/users/history'), headers: _authHeaders));
+    final sessions = (json['history'] as List? ?? [])
+        .map((item) => SessionHistoryItem.fromJson(item as Map<String, dynamic>))
+        .toList();
+    return HistoryData(sessions: sessions, dueReviews: json['due_reviews'] as int? ?? 0);
+  }
+
+  Future<String> fetchWeaknessInsight() async {
+    _requireToken();
+    final json = await _send(() => http.get(_uri('/users/weakness-insight'), headers: _authHeaders));
+    return json['insight'] as String? ?? 'Keep studying to unlock insights.';
   }
 }

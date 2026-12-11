@@ -1,254 +1,201 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
-import '../services/audio_recorder_service.dart';
-import '../services/audio_player_service.dart';
-import '../services/backend_service.dart';
-import '../models/game_state.dart';
+import 'dart:io';
 
-// Provide the audio recorder service
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/game_state.dart';
+import '../services/audio_player_service.dart';
+import '../services/audio_recorder_service.dart';
+import '../services/backend_service.dart';
+
 final audioServiceProvider = Provider<AudioRecorderService>((ref) {
   final service = AudioRecorderService();
-  ref.onDispose(() => service.dispose());
+  ref.onDispose(service.dispose);
   return service;
 });
 
-// Provide the audio player service
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
   final service = AudioPlayerService();
-  ref.onDispose(() => service.dispose());
+  ref.onDispose(service.dispose);
   return service;
 });
 
-// Provide the backend service
-final backendServiceProvider = Provider<BackendService>((ref) {
-  return BackendService();
+final backendServiceProvider = Provider<BackendService>((ref) => BackendService());
+
+final historyProvider = FutureProvider<HistoryData>((ref) {
+  return ref.read(backendServiceProvider).getHistory();
 });
 
-// Provide the history service
-final historyProvider = FutureProvider<List<SessionHistoryItem>>((ref) async {
-  final backendService = ref.read(backendServiceProvider);
-  return await backendService.getUserHistory(0); 
+final weaknessProvider = FutureProvider<String>((ref) {
+  return ref.read(backendServiceProvider).fetchWeaknessInsight();
 });
 
-final weaknessProvider = FutureProvider<String>((ref) async {
-  final backendService = ref.read(backendServiceProvider);
-  return await backendService.fetchWeaknessInsight();
-});
-
-// Provide the game state notifier
-final gameStateProvider = NotifierProvider<GameStateNotifier, GameState>(() {
-  return GameStateNotifier();
-});
+final gameStateProvider = NotifierProvider<GameStateNotifier, GameState>(GameStateNotifier.new);
 
 final bottomNavProvider = StateProvider<int>((ref) => 0);
 
-class GameStateNotifier extends Notifier<GameState> { 
-  late AudioRecorderService _audioRecorder;
-  late AudioPlayerService _audioPlayer;
-  late BackendService _backendService;
-  
-  WebSocketChannel? _webSocketChannel;
-  StreamSubscription? _micStreamSub;
-  int _reconnectAttempts = 0;
-  Timer? _reconnectTimer;
+/// Clears everything tied to the signed-in user (call on logout / login).
+void resetUserState(WidgetRef ref) {
+  ref.invalidate(historyProvider);
+  ref.invalidate(weaknessProvider);
+  ref.invalidate(bottomNavProvider);
+  ref.read(gameStateProvider.notifier).resetGame();
+}
+
+class GameStateNotifier extends Notifier<GameState> {
+  late AudioRecorderService _recorder;
+  late AudioPlayerService _player;
+  late BackendService _backend;
+  String? _lastReplyPath;
 
   @override
   GameState build() {
-    _audioRecorder = ref.read(audioServiceProvider);
-    _audioPlayer = ref.read(audioPlayerServiceProvider);
-    _backendService = ref.read(backendServiceProvider);
-    
-    // Clean up timers and streams when the provider is destroyed
-    ref.onDispose(() {
-      _reconnectTimer?.cancel();
-      _micStreamSub?.cancel();
-    });
-
+    _recorder = ref.read(audioServiceProvider);
+    _player = ref.read(audioPlayerServiceProvider);
+    _backend = ref.read(backendServiceProvider);
     return GameState.initial();
   }
 
-  // Toggle between starting and stopping
+  bool get canRecord =>
+      state.status == GameStatus.setup || state.status == GameStatus.awaitingAnswer;
+
+  /// Mic button: start recording, or stop and submit.
   Future<void> toggleRecording() async {
-    await _audioPlayer.stopAudio();
-
-    if (state.status == GameStatus.listening) {
-      await stopListeningAndProcess();
-    } else {
-      await startListening();
+    if (state.status == GameStatus.recording) {
+      await _stopAndSubmit();
+    } else if (canRecord) {
+      await _startRecording();
     }
   }
 
-  Future<void> startListening() async {
-    state = state.copyWith(status: GameStatus.listening, currentDecibels: -60.0, userTranscript: "");
-
-    if (state.sessionId == null) {
-      // Phase 1: SETUP MODE (Uses standard file recording)
-      await _audioRecorder.startRecording(
-        onAmplitudeChanged: (db) {
-          if (state.status == GameStatus.listening) {
-            state = state.copyWith(currentDecibels: db);
-          }
-        },
-      );
-    } else {
-      // Phase 2: ACTIVE GAMEPLAY (Uses WebSocket streaming)
-      _webSocketChannel = _backendService.connectToSessionStream(state.sessionId!);
-      _listenToWebSocket();
-
-      final micStream = await _audioRecorder.startAudioStream(
-        onAmplitudeChanged: (db) {
-          if (state.status == GameStatus.listening) {
-            state = state.copyWith(currentDecibels: db);
-          }
-        },
-      );
-
-      if (micStream != null) {
-        _micStreamSub = micStream.listen((audioChunk) {
-          _webSocketChannel?.sink.add(audioChunk);
-        });
-      }
-    }
-  }
-
-  Future<void> stopListeningAndProcess() async {
-    state = state.copyWith(
-      status: GameStatus.processing,
-      currentDecibels: -60.0,
-    );
-
-    if (state.sessionId == null) {
-      // Phase 1: SETUP MODE END (Upload file to REST API)
-      state = state.copyWith(aiMessage: "Preparing questions...");
-      final audioPath = await _audioRecorder.stopRecording();
-
-      if (audioPath != null) {
-        final setupData = await _backendService.startSession(audioPath);
-
-        if (setupData != null && setupData.questions.isNotEmpty) {
-          String firstQuestion = setupData.questions[0];
-          String startMessage = "Okay, I've got my notes ready. First question: $firstQuestion";
-
-          state = state.copyWith(
-            status: GameStatus.questioning,
-            sessionId: setupData.sessionId,
-            questionsList: setupData.questions,
-            currentQuestionIndex: 0,
-            aiMessage: startMessage,
-          );
-        } else {
-          state = state.copyWith(
-            status: GameStatus.setup,
-            aiMessage: "I couldn't quite catch that. Could you summarize the topic again?",
-          );
-        }
-      } else {
-        state = state.copyWith(status: GameStatus.idle, aiMessage: "Oops, microphone error. Try again.");
-      }
-      
-    } else {
-      // Phase 2: ACTIVE GAMEPLAY END (Close pipes, wait for AI stream)
-      state = state.copyWith(aiMessage: "Thinking...");
-      
-      await _micStreamSub?.cancel();
-      await _audioRecorder.stopRecording(); 
-      await _webSocketChannel?.sink.close();
-      
-      // Keep status as questioning so the UI knows to render the AI's streaming response
-      state = state.copyWith(status: GameStatus.questioning);
-    }
-  }
-
-  void _listenToWebSocket() {
-    _webSocketChannel?.stream.listen(
-      (message) {
-        _reconnectAttempts = 0;
-
-        if (message is String) {
-          final data = jsonDecode(message);
-          if (data['event'] == 'user_transcript') {
-            // Render the user's captions live
-            state = state.copyWith(userTranscript: data['text']);
-          } else if (data['event'] == 'ai_transcript_delta') {
-            // Clear the "Thinking..." text on the first word, then append
-            final currentMsg = state.aiMessage == "Thinking..." ? "" : state.aiMessage;
-            state = state.copyWith(aiMessage: currentMsg + data['text']);
-          }
-        } else {
-          // Stream the raw audio bytes through the speaker
-          _audioPlayer.playStreamBytes(message as Uint8List);
+  Future<void> _startRecording() async {
+    await _player.stopAudio();
+    final started = await _recorder.startRecording(
+      onAmplitudeChanged: (db) {
+        if (state.status == GameStatus.recording) {
+          state = state.copyWith(currentDecibels: db);
         }
       },
-      onDone: () => _handleDisconnect(),
-      onError: (err) => _handleDisconnect(),
-      cancelOnError: true,
     );
+    state = started
+        ? state.copyWith(
+            status: GameStatus.recording,
+            currentDecibels: -60.0,
+            userTranscript: '',
+            clearError: true,
+          )
+        : state.copyWith(error: 'Microphone unavailable. Check the app\'s microphone permission.');
   }
 
-  void _handleDisconnect() {
-    if (state.status == GameStatus.gameOver || state.sessionId == null) return;
+  Future<void> _stopAndSubmit() async {
+    final path = await _recorder.stopRecording();
+    final returnStatus = state.hasSession ? GameStatus.awaitingAnswer : GameStatus.setup;
 
-    _audioRecorder.stopRecording();
-    _micStreamSub?.cancel();
-
-    state = state.copyWith(
-      status: GameStatus.reconnecting,
-      aiMessage: "Connection Lost. Attempting to reconnect...",
-      currentDecibels: -60.0,
-    );
-
-    _attemptReconnect();
-  }
-
-  void _attemptReconnect() {
-    if (_reconnectAttempts >= 5) {
+    if (path == null) {
       state = state.copyWith(
-        status: GameStatus.idle,
-        aiMessage: "Connection completely failed. Please check your Wi-Fi and restart the session."
+        status: returnStatus,
+        currentDecibels: -60.0,
+        error: 'Recording failed. Please try again.',
       );
       return;
     }
 
-    _reconnectTimer?.cancel();
-
-    final waitTime = Duration(seconds: 2 * (_reconnectAttempts + 1));
-
-    _reconnectTimer = Timer(waitTime, () {
-      _reconnectAttempts++;
-
-      try {
-        // Fixed: Added the ! operator to state.sessionId
-        _webSocketChannel = _backendService.connectToSessionStream(state.sessionId!);
-        _listenToWebSocket();
-
-        state = state.copyWith(
-          status: GameStatus.questioning,
-          aiMessage: "Reconnected! Where were we?",
-        );
-      } catch (e) {
-        _handleDisconnect();
+    state = state.copyWith(status: GameStatus.processing, currentDecibels: -60.0, clearError: true);
+    try {
+      if (state.hasSession) {
+        final question = state.currentQuestion!;
+        _applyResult(await _backend.answerQuestion(state.sessionId!, question.id, path));
+      } else {
+        _beginSession(await _backend.startSession(path), isReview: false);
       }
-    });
+    } on ApiException catch (e) {
+      state = state.copyWith(status: returnStatus, error: e.message);
+    } catch (e) {
+      debugPrint('Submit failed: $e');
+      state = state.copyWith(status: returnStatus, error: 'Something went wrong. Please try again.');
+    } finally {
+      _deleteQuietly(path);
+    }
   }
 
+  /// "I don't know": give up on the current question.
+  Future<void> skipQuestion() async {
+    final question = state.currentQuestion;
+    if (state.status != GameStatus.awaitingAnswer || question == null) return;
+
+    await _player.stopAudio();
+    state = state.copyWith(status: GameStatus.processing, clearError: true);
+    try {
+      _applyResult(await _backend.skipQuestion(state.sessionId!, question.id));
+    } on ApiException catch (e) {
+      state = state.copyWith(status: GameStatus.awaitingAnswer, error: e.message);
+    }
+  }
+
+  void _beginSession(SessionData data, {required bool isReview}) {
+    final first = data.questions.first.text;
+    state = GameState.initial().copyWith(
+      status: GameStatus.awaitingAnswer,
+      sessionId: data.sessionId,
+      isReview: isReview,
+      questions: data.questions,
+      maxAttempts: data.maxAttempts,
+      aiMessage: isReview
+          ? 'Daily review! First question: $first'
+          : "Okay, I've got my notes ready. First question: $first",
+    );
+  }
+
+  void _applyResult(AnswerResult result) {
+    if (result.audioPath != null) {
+      _deleteQuietly(_lastReplyPath);
+      _lastReplyPath = result.audioPath;
+      _player.playFile(result.audioPath!);
+    }
+
+    if (!result.isFinal) {
+      state = state.copyWith(
+        status: GameStatus.awaitingAnswer,
+        attemptsUsed: result.attempts,
+        aiMessage: result.reply,
+        userTranscript: result.transcript,
+      );
+      return;
+    }
+
+    final outcomes = Map<int, QuestionOutcome>.from(state.outcomes)
+      ..[result.questionId] = QuestionOutcome(
+        passed: result.passed,
+        skipped: result.verdict == 'skipped',
+        attempts: result.attempts,
+        feedback: result.feedback,
+      );
+
+    final next = result.nextQuestion;
+    final nextIndex = next == null ? -1 : state.questions.indexWhere((q) => q.id == next.id);
+
+    state = state.copyWith(
+      status: result.sessionComplete || nextIndex < 0 ? GameStatus.gameOver : GameStatus.awaitingAnswer,
+      outcomes: outcomes,
+      currentIndex: nextIndex < 0 ? state.currentIndex : nextIndex,
+      attemptsUsed: 0,
+      aiMessage: result.reply,
+      userTranscript: result.transcript,
+    );
+  }
+
+  void startReviewSession(SessionData data) => _beginSession(data, isReview: true);
+
   void resetGame() {
+    _player.stopAudio();
+    if (state.status == GameStatus.recording) {
+      _recorder.stopRecording().then(_deleteQuietly);
+    }
     state = GameState.initial();
   }
 
-  void startReviewSession(int sessionId, List<String> questions) {
-    state = state.copyWith(
-      status: GameStatus.listening,
-      sessionId: sessionId,
-      questionsList: questions,
-      currentQuestionIndex: 0,
-      currentQuestionStrikes: 0,
-      correctAnswers: 0,
-      score: 0,
-      answerResults: [],
-      aiMessage: questions.isNotEmpty ? questions.first : "No questions found.",
-    );
+  void _deleteQuietly(String? path) {
+    if (path == null) return;
+    File(path).delete().catchError((Object _) => File(path));
   }
 }

@@ -1,5 +1,5 @@
 name: docent
-description: "A new Flutter project."
+description: "Docent: learn by teaching. Explain a topic out loud and an AI student quizzes you on it."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -11,13 +11,10 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^2.5.0
   record: ^7.1.0
-  dio: ^5.4.3
-  flutter_dotenv: ^5.1.0
   path_provider: ^2.1.5
   http: ^1.6.0
   audioplayers: ^6.7.1
   flutter_secure_storage: ^10.3.1
-  web_socket_channel: ^3.0.1
 
 dev_dependencies:
   flutter_test:
