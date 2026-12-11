@@ -10,6 +10,19 @@ void main() {
   runApp(const ProviderScope(child: DocentApp()));
 }
 
+ThemeData docentTheme() => ThemeData.dark().copyWith(
+      scaffoldBackgroundColor: const Color(0xFF0F0C1B),
+      colorScheme: const ColorScheme.dark(
+        primary: Color(0xFF7C4DFF),
+        secondary: Color(0xFF3E00FF),
+        surface: Color(0xFF1A1628),
+      ),
+      textTheme: const TextTheme(
+        bodyLarge: TextStyle(color: Color(0xFFE2E1E6)),
+        bodyMedium: TextStyle(color: Color(0xFFA5A2B0)),
+      ),
+    );
+
 class DocentApp extends StatelessWidget {
   const DocentApp({super.key});
 
@@ -18,18 +31,7 @@ class DocentApp extends StatelessWidget {
     return MaterialApp(
       title: 'Docent',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0F0C1B),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF7C4DFF),
-          secondary: Color(0xFF3E00FF),
-          surface: Color(0xFF1A1628),
-        ),
-        textTheme: const TextTheme(
-          bodyLarge: TextStyle(color: Color(0xFFE2E1E6)),
-          bodyMedium: TextStyle(color: Color(0xFFA5A2B0)),
-        ),
-      ),
+      theme: docentTheme(),
       home: const AuthWrapper(),
     );
   }

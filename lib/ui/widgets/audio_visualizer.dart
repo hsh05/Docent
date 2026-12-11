@@ -67,17 +67,20 @@ class _AudioVisualizerState extends State<AudioVisualizer> with SingleTickerProv
   }
 
   Widget _buildMutedLine() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(
-        30,
-        (index) => Container(
-          width: 4,
-          height: 4,
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          decoration: const BoxDecoration(
-            color: Color(0xFF3A3550),
-            shape: BoxShape.circle,
+    // Each dot takes 10px (4px dot + 3px margin per side); show as many as fit, up to 30.
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: List.generate(
+          min(30, constraints.maxWidth ~/ 10),
+          (index) => Container(
+            width: 4,
+            height: 4,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: const BoxDecoration(
+              color: Color(0xFF3A3550),
+              shape: BoxShape.circle,
+            ),
           ),
         ),
       ),

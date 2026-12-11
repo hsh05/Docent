@@ -1,61 +1,106 @@
 # Docent
 
 [![CI](https://github.com/hsh05/Docent/actions/workflows/ci.yml/badge.svg)](https://github.com/hsh05/Docent/actions/workflows/ci.yml)
-[![Flutter](https://img.shields.io/badge/Flutter-Stable-02569B?logo=flutter)](https://flutter.dev/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
+[![Latest release](https://img.shields.io/github/v/release/hsh05/Docent)](https://github.com/hsh05/Docent/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20Windows-7C4DFF)
 
-Docent is an AI-powered study app built on the Feynman Technique: you learn a topic by teaching it.
-Explain your material out loud, and an AI "student" asks you questions about it, grades your
-explanations for conceptual accuracy (not keywords), and brings back what you missed on a
-spaced-repetition schedule.
+**Learn it by teaching it.** Docent is a study app where *you* are the teacher. You explain a topic
+out loud, and an AI student who knows nothing about it asks you questions. If your explanation
+doesn't hold up, the student notices, asks you to clarify, and brings the question back on a later
+day until you really understand it.
 
-## How a session works
+It's built on the [Feynman Technique](https://en.wikipedia.org/wiki/Learning_by_teaching): if you
+can't explain something simply, you don't understand it yet. Rereading notes feels productive;
+explaining them shows you exactly where the gaps are.
 
-1. **Brain dump.** Record a spoken summary of what you're studying. Whisper transcribes it and
-   GPT-4o writes 5-15 "why / how" questions about it, stored on the server.
-2. **Teach it back.** For each question, record your explanation. The student grades it as
-   *correct*, *partial* or *incorrect* and answers in its own (spoken) voice.
-3. **Follow-up instead of strikes.** A weak first answer isn't the end: the student asks one
-   targeted follow-up that points at the gap, and your second answer is judged together with the
-   first. You can also say "I don't know" and skip.
-4. **Results.** Every question shows whether you got it, and if not, what your answer was missing.
-5. **Daily review.** Missed questions enter a Leitner spaced-repetition schedule
-   (1, 3, 7, 16, 35 days). Each review rewords the question so you can't just recall the wording;
-   pass it and the gap grows, miss it and it starts over.
-6. **Weakness insight.** Embeddings of your still-weak questions are clustered with K-Means and
-   the largest cluster is summarized into one diagnosis. It is cached and only recomputed when
-   your set of weak questions changes.
+<p align="center">
+  <img src="docs/screenshots/brain-dump.png" width="24%" alt="Recording a spoken summary of the topic">
+  <img src="docs/screenshots/follow-up.png" width="24%" alt="The AI student asking a follow-up question">
+  <img src="docs/screenshots/results.png" width="24%" alt="Session results with feedback per question">
+  <img src="docs/screenshots/progress.png" width="24%" alt="Progress, daily review and the AI insight">
+</p>
 
-## Architecture
+## How it works
 
-### App (Flutter: Android & Windows)
+### 1. Explain what you're studying
+Tap the mic and talk through the topic in your own words, as if you were giving a short lesson.
+Docent transcribes it and writes 5 to 15 questions about it. They are "why" and "how" questions,
+not trivia, so you can't answer them by repeating a definition.
+
+### 2. Answer the student's questions out loud
+The student reads each question aloud and you answer by speaking. Your answer is graded on whether
+the *idea* is right, not whether you used the right keywords. The student replies in its own voice
+and moves on to the next question.
+
+### 3. Get a second chance, with a hint
+A weak first answer isn't the end. The student asks **one follow-up question** aimed at exactly
+what your answer was missing, like a real student would ("Stronger how, though?"). Your second
+answer is judged together with the first. If you have no idea, tap **I don't know - skip**.
+
+### 4. See what you missed, and why
+The results screen lists every question: which ones you got first try, which ones you got after the
+follow-up, and for the ones you missed, what your explanation was lacking.
+
+### 5. Review on the right day
+Missed questions go into your **daily review**, scheduled with spaced repetition: they come back
+after 1 day, then 3, 7, 16 and 35 days as long as you keep getting them right. Miss one and it
+starts over. Each review rewords the question, so you have to understand it rather than remember
+the wording.
+
+### 6. Find your weak spot
+The **AI Diagnostic Insight** looks across all the questions you're still struggling with, groups
+similar ones together, and tells you the pattern in plain language, for example that you name the
+right concept but stop before explaining *why* it happens.
+
+## Download
+
+Get the latest version from the [Releases page](https://github.com/hsh05/Docent/releases/latest):
+
+* **Android:** download `app-release.apk` and open it on your phone (you may need to allow
+  installing apps from your browser or file manager).
+* **Windows:** download `Docent-Windows.zip`, extract it, and run `docent.exe`.
+
+Create an account in the app and start your first session. The server sleeps when no one is using
+it, so the first launch of the day can take up to a minute while it wakes up.
+
+<p align="center">
+  <img src="docs/screenshots/sign-in.png" width="24%" alt="Sign-in screen">
+</p>
+
+---
+
+## For developers
+
+### Architecture
+
+**App (Flutter, Android & Windows)**
 * **State:** Riverpod `Notifier`s (`lib/state/game_state_notifier.dart`).
 * **Audio:** `record` (AAC to a temp file) for input, `audioplayers` for the student's replies.
 * **Networking:** `http` with typed errors (`ApiException`) surfaced in the UI.
 * **Auth:** JWT stored in `flutter_secure_storage`, validated on launch.
 
-### Backend (FastAPI)
+**Backend (FastAPI)**
 * **Database:** PostgreSQL in production, SQLite locally, via SQLAlchemy.
   Schema changes are **Alembic** migrations, applied automatically on startup.
 * **AI:** OpenAI (`whisper-1` transcription, `gpt-4o` question generation and grading,
   `tts-1` voice, `text-embedding-3-small` embeddings), all in `backend/ai.py`.
-* **ML:** `numpy` + `scikit-learn` K-Means for weakness clustering.
+* **Spaced repetition:** Leitner boxes in `backend/srs.py`.
+* **Weakness insight:** K-Means (`scikit-learn`) over embeddings of still-weak questions; the
+  result is cached until that set of questions changes.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/auth/register`, `POST /api/auth/login` | Accounts and JWTs |
 | `GET /api/users/me` | Validate the stored token |
-| `POST /api/sessions/start` | Upload the brain dump, get questions |
+| `POST /api/sessions/start` | Upload the spoken summary, get questions |
 | `POST /api/sessions/{id}/questions/{qid}/answer` | Upload an answer, get the grade, reply and voice |
 | `POST /api/sessions/{id}/questions/{qid}/skip` | "I don't know" |
 | `POST /api/sessions/daily-review` | Start (or resume) today's review |
 | `GET /api/users/history` | Past sessions and the number of reviews due |
 | `GET /api/users/weakness-insight` | Clustered weakness diagnosis |
 
-## Local development
-
 ### Prerequisites
-* Flutter SDK (stable channel)
+* Flutter 3.44.1 (the version CI and release builds use)
 * Python 3.11
 * PostgreSQL (optional: SQLite is used when `DATABASE_URL` is not set)
 
@@ -92,9 +137,15 @@ flutter run -d windows --dart-define=DOCENT_API_URL=http://127.0.0.1:8000
 flutter analyze && flutter test
 ```
 
-## CI/CD
+### Screenshots
+The images in `docs/screenshots/` are rendered from the real screens with sample data. After
+changing the UI, regenerate them with:
+```bash
+flutter test tool/screenshots_test.dart
+```
 
+### CI/CD
 * **CI** (`.github/workflows/ci.yml`): backend tests, `flutter analyze` and `flutter test` on
   every push to `main` and every pull request.
 * **Release** (`.github/workflows/release.yml`): pushing a `v*` tag builds the Android `.apk` and
-  Windows build and attaches them to a GitHub Release. Download them from the **Releases** tab.
+  the Windows build and attaches them to a GitHub Release.
